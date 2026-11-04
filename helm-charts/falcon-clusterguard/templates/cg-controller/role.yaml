@@ -20,6 +20,21 @@ rules:
   - apiGroups:
     - ""
     resources:
+      - secrets
+    verbs:
+      - create
+  - apiGroups:
+    - ""
+    resources:
+      - secrets
+    resourceNames:
+      - falcon-fcg-install-guard
+    verbs:
+      - update
+      - delete
+  - apiGroups:
+    - ""
+    resources:
       - pods
     verbs:
       - get

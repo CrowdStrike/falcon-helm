@@ -146,6 +146,8 @@ spec:
     metadata:
       labels:
         {{- include "falcon-clusterguard.cgControllerLabels" . | nindent 8 }}
+        # Selected by the install guard VWC, which exists only when uninstall protection is enabled.
+        crowdstrike.com/install-guard-target: fcg-controller
         {{- range $key, $value := .Values.clusterguardController.labels }}
         {{ $key }}: {{ $value | quote }}
         {{- end }}

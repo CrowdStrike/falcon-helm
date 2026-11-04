@@ -8,6 +8,9 @@ metadata:
   namespace: {{ include "falcon-clusterguard.namespace" . }}
   labels:
     app: "falcon-sensor"
+    # KAC protects the node sensor DaemonSet and its pods by this label while
+    # install guard is armed (not on the node-cleanup DaemonSet).
+    crowdstrike.com/install-guard-target: node-sensor
     {{- include "falcon-clusterguard.nodeLabels" . | nindent 4 }}
     {{- range $key, $value := .Values.nodeSensor.daemonset.labels }}
     {{ $key }}: {{ $value | quote }}
@@ -41,6 +44,7 @@ spec:
         {{- end }}
       labels:
         {{- include "falcon-clusterguard.falconSensorAppLabel" . | nindent 8 }}
+        crowdstrike.com/install-guard-target: node-sensor
         {{- include "falcon-clusterguard.nodeLabels" . | nindent 8 }}
         {{- include "falcon-clusterguard.workloadDeployAllowlistLabel" . | nindent 8 }}
         {{- range $key, $value := .Values.nodeSensor.daemonset.labels }}
@@ -209,6 +213,9 @@ spec:
             - name: falcon-api-ca
               mountPath: /run/secrets/ca
               readOnly: true
+            - name: clusterguard-state
+              mountPath: /opt/CrowdStrike/clusterguard-state
+              readOnly: true
             {{- end }}
             {{- if .Values.nodeSensor.guardian.proxy.enabled }}
             - name: proxy-tls
@@ -242,6 +249,13 @@ spec:
             {{- else }}
             secretName: "falcon-api-ca"
             {{- end }}
+        {{- /* KAC's install guard state ConfigMap, written at runtime by the
+               ClusterGuard controller (KAC) in this namespace. Optional: the sensor
+               starts, with install guard disabled, before KAC has created it. */}}
+        - name: clusterguard-state
+          configMap:
+            name: falcon-fcg-install-guard-state
+            optional: true
         {{- end }}
         {{- if .Values.nodeSensor.guardian.proxy.enabled }}
         - name: proxy-tls

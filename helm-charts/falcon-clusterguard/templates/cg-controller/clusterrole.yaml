@@ -45,12 +45,19 @@ rules:
       - "admissionregistration.k8s.io"
     resources:
       - validatingwebhookconfigurations
-      - mutatingwebhookconfigurations
     verbs:
       - get
       - list
       - watch
       - create
+  - apiGroups:
+      - "admissionregistration.k8s.io"
+    resources:
+      - mutatingwebhookconfigurations
+    verbs:
+      - get
+      - list
+      - watch
   - apiGroups:
       - "admissionregistration.k8s.io"
     resources:

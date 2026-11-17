@@ -502,7 +502,7 @@
                 "certExpiration": {
                     "type": "integer",
                     "default": 3650,
-                    "minimum": 0
+                    "minimum": 1
                 },
                 "domainName": {
                     "type": ["null", "string"]

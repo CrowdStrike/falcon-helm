@@ -475,6 +475,14 @@ Validate high level FCG components are configured properly
 {{- if and (not .Values.image.tag) (not .Values.image.digest) }}
     {{ fail "Error: image.tag or image.digest must be set." }}
 {{- end }}
+
+{{- if lt (int .Values.clusterguardController.certExpiration) 1 }}
+    {{ fail "Error: clusterguardController.certExpiration must be at least 1 day. A value of 0 renders certificates that are already expired." }}
+{{- end }}
+
+{{- if and .Values.imageAnalyzer.enabled (lt (int .Values.imageAnalyzer.iarAgentService.certExpiration) 1) }}
+    {{ fail "Error: imageAnalyzer.iarAgentService.certExpiration must be at least 1 day. A value of 0 renders certificates that are already expired." }}
+{{- end }}
 {{- end -}}
 
 {{/*

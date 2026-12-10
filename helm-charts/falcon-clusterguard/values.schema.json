@@ -691,18 +691,7 @@
                         "runAsGroup": {"type": "integer"}
                     }
                 },
-                "resources": {
-                  "type": "object",
-                  "default": {
-                    "requests": {
-                      "cpu": "500m",
-                      "memory": "1Gi"
-                    },
-                    "limits": {
-                      "memory": "8Gi"
-                    }
-                  }
-                },
+                "resources": {"type": "object", "default": {}},
                 "tolerations": {"type": "array"},
                 "affinity": {"type": "object", "default": {}},
                 "priorityClassName": {"type": "string"},

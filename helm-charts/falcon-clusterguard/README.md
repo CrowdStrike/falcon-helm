@@ -28,6 +28,11 @@ built around a single container image.
   - [Certificate Parameters](#certificate-parameters)
   - [Helm-Generated Certificates](#helm-generated-certificates)
   - [Using cert-manager](#using-cert-manager)
+- [Pod Scheduling](#pod-scheduling)
+  - [Scheduling Behavior](#scheduling-behavior)
+  - [Resource Requests](#resource-requests)
+  - [Priority Class](#priority-class)
+  - [Verify Scheduling](#verify-scheduling)
 - [Node Sensor Configuration](#node-sensor-configuration)
   - [Deployment Considerations](#deployment-considerations)
   - [Sensor Uninstall and Maintenance Protection](#sensor-uninstall-and-maintenance-protection)
@@ -571,6 +576,96 @@ certManager:
     kind: ClusterIssuer
 ```
 
+## Pod Scheduling
+
+By default, the node sensor and image analyzer pods set no resource requests and no PriorityClass. Resourcing depends
+on cluster size and workload. The priority of Falcon workloads relative to other workloads is a decision for each
+organization. Set these values based on the needs of your cluster.
+
+### Scheduling Behavior
+
+| Configuration                           | Scheduling without free capacity                                  | Behavior under resource pressure                                                                    |
+|:----------------------------------------|:------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------|
+| No requests, no PriorityClass (default) | Always scheduled. The pods reserve no capacity.                   | Receives CPU only when other pods leave it idle. First to be evicted under memory or disk pressure. |
+| Requests only                           | Stuck in `Pending` until capacity frees up.                       | Receives its requested CPU and memory. Evicted after pods that exceed their requests.               |
+| Requests and a PriorityClass            | Evicts lower priority pods to schedule.                           | Receives its requested CPU and memory. Evicted after lower priority pods.                           |
+
+A `Pending` or evicted node sensor pod leaves its node unprotected until the pod runs again. A `Pending` or evicted image
+analyzer pod pauses image assessment.
+
+### Resource Requests
+
+Resource usage varies by cluster. Use this approach to set requests:
+
+1. Deploy FCG without resource requests.
+2. Monitor CPU, memory, and ephemeral storage usage of the node sensor and image analyzer pods for one to two weeks.
+3. Set requests reasonably above the observed peak usage.
+
+```yaml
+nodeSensor:
+  daemonset:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+        ephemeral-storage: 128Mi
+
+imageAnalyzer:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+```
+
+Values in the example are starting points. The node sensor requires at least 250m CPU and 512Mi memory when requests are
+set. A CPU limit is not recommended for the node sensor. GKE Autopilot applies its own resource defaults.
+
+Each node must have capacity for the node sensor requests. Before you add or increase requests, confirm that every node
+has the free capacity.
+
+### Priority Class
+
+A PriorityClass determines the order of scheduling and eviction relative to other pods. Decide whether Falcon workloads
+take priority over your other workloads:
+
+- **Falcon workloads first:** Assign a high priority PriorityClass. The node sensor and image analyzer can evict
+  lower priority pods to schedule. Pods with an equal or higher priority are never evicted for Falcon workloads.
+- **Your workloads first:** Assign no PriorityClass, or a PriorityClass with a lower value than your workloads.
+
+To create the chart PriorityClass and assign it to the node sensor, set these values. `priorityClassCreate` creates the
+PriorityClass. `priorityClassName` assigns it to the node sensor pods.
+
+```yaml
+nodeSensor:
+  daemonset:
+    priorityClassCreate: true
+    priorityClassName: falcon-clusterguard-node-security-critical
+    priorityClassValue: 1000000000
+```
+
+To assign an existing PriorityClass, only set `nodeSensor.daemonset.priorityClassName` or `imageAnalyzer.priorityClassName`.
+
+### Verify Scheduling
+
+After each install or upgrade, verify that every node runs a ready node sensor pod:
+
+```bash
+kubectl rollout status daemonset/falcon-sensor -n falcon-system --timeout=10m
+```
+
+List node sensor pods that are not running:
+
+```bash
+kubectl get pods -n falcon-system -l app=falcon-sensor,app.kubernetes.io/name=falcon-clusterguard \
+  --field-selector=status.phase!=Running
+```
+
+If the image analyzer is enabled, verify that it is ready. In DaemonSet mode, replace `deployment` with `daemonset`:
+
+```bash
+kubectl rollout status deployment/falcon-clusterguard-iar -n falcon-system --timeout=10m
+```
+
 ## Node Sensor Configuration
 
 ### Deployment Considerations
@@ -631,7 +726,7 @@ The following table lists the configurable parameters for the FCG node sensor Da
 | `nodeSensor.daemonset.annotations`         | Annotations applied to the DaemonSet resource                                                                                | `{}`                                             |
 | `nodeSensor.daemonset.labels`              | Additional labels applied to the DaemonSet resource                                                                          | `{}`                                             |
 | `nodeSensor.daemonset.podAnnotationKey`    | Annotation key used to control per-pod/per-node sensor injection                                                             | `sensor.falcon-system.crowdstrike.com/injection` |
-| `nodeSensor.daemonset.priorityClassCreate` | Create a PriorityClass for the node sensor pods                                                                              | `false`                                          |
+| `nodeSensor.daemonset.priorityClassCreate` | Create a PriorityClass for the node sensor pods. See [Pod Scheduling](#pod-scheduling).                                      | `false`                                          |
 | `nodeSensor.daemonset.priorityClassName`   | Assign an existing PriorityClass name to node sensor pods                                                                    | `""`                                             |
 | `nodeSensor.daemonset.priorityClassValue`  | Priority value when `priorityClassCreate` is true                                                                            | `1000000000`                                     |
 | `nodeSensor.daemonset.tolerations`         | Pod tolerations for node scheduling. Defaults include master, control-plane, and Azure spot nodes.                           | See `values.yaml`                                |
@@ -1023,11 +1118,11 @@ the image analyzer pod. They are never mounted by the node sensor or clusterguar
 | `imageAnalyzer.podLabels`                                 | Additional labels applied to IAR pods                                                                                                       | `{}`                                              |
 | `imageAnalyzer.podSecurityContext`                        | Pod-level security context                                                                                                                  | `{}`                                              |
 | `imageAnalyzer.securityContext`                           | DaemonSet mode only. `privileged`, `allowPrivilegeEscalation`, `runAsUser`, `runAsGroup`; unset keys default to privileged root.            | `{}`                                              |
-| `imageAnalyzer.resources`                                 | CPU and memory requests and limits. No CPU limit is set by default. In daemonset mode these apply to the pod on every node.                 | requests 500m CPU / 1Gi memory, limits 8Gi memory |
+| `imageAnalyzer.resources`                                 | CPU and memory requests and limits. See [Pod Scheduling](#pod-scheduling).                                                                  | `{}`                                              |
 | `imageAnalyzer.nodeSelector`                              | Node selector for IAR pods                                                                                                                  | `{}`                                              |
 | `imageAnalyzer.tolerations`                               | Pod tolerations                                                                                                                             | `[]`                                              |
 | `imageAnalyzer.affinity`                                  | Pod affinity rules. Defaults to require Linux nodes.                                                                                        | `nodeAffinity` (`kubernetes.io/os: linux`)        |
-| `imageAnalyzer.priorityClassName`                         | PriorityClass for IAR pods                                                                                                                  | `""`                                              |
+| `imageAnalyzer.priorityClassName`                         | PriorityClass for IAR pods. See [Pod Scheduling](#pod-scheduling).                                                                          | `""`                                              |
 | `imageAnalyzer.proxyConfig.HTTP_PROXY`                    | HTTP proxy for IAR outbound traffic                                                                                                         | `""`                                              |
 | `imageAnalyzer.proxyConfig.HTTPS_PROXY`                   | HTTPS proxy for IAR outbound traffic                                                                                                        | `""`                                              |
 | `imageAnalyzer.proxyConfig.NO_PROXY`                      | Comma-separated list of hosts that bypass the proxy                                                                                         | `""`                                              |

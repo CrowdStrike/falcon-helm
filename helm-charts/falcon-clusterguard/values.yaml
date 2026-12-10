@@ -466,14 +466,15 @@ imageAnalyzer:
   # Deployment mode always uses a fixed, non-privileged security context.
   securityContext: {}
 
-  # Resource requests and limits for the image analyzer container. Defaults give the pod
-  # Burstable QoS so it is not starved of CPU or evicted first. A CPU limit is not set.
-  resources:
-    requests:
-      cpu: 500m
-      memory: 1Gi
-    limits:
-      memory: 8Gi
+  # Resource requests and limits for the image analyzer container. No default is set. Monitor usage
+  # in your cluster and set values that fit your workloads. See "Pod Scheduling" in the chart README.
+  resources: {}
+  #   requests:
+  #     cpu: 500m
+  #     memory: 2Gi
+  #   limits:
+  #     cpu: 1000m
+  #     memory: 6Gi
 
   tolerations: []
 

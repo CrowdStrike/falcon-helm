@@ -1,6 +1,6 @@
-{{/* =========================================================================
-     IAR (Image Analyzer) helpers — scoped to the .Values.imageAnalyzer sub-tree
-     ========================================================================= */}}
+{{/* ============================
+     IAR (Image Analyzer) helpers
+     ============================ */}}
 
 {{/*
 IAR-specific name
@@ -30,6 +30,7 @@ IAR selector labels — matches the standalone falcon-image-analyzer chart for c
 app: falcon-image-analyzer
 app.kubernetes.io/name: {{ include "falcon-clusterguard.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+crowdstrike.com/provider: crowdstrike
 {{- end -}}
 
 {{/*

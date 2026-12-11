@@ -65,9 +65,7 @@ metadata:
   name: falcon-cg-controller-tls
   namespace: {{ $ns }}
   labels:
-    {{- include "falcon-clusterguard.cgControllerLabelsWithoutSelector" . | nindent 4 }}
-    {{- /* TODO: check if app: falcon-kac is necessary for the tls secret */}}
-    app: falcon-kac
+    {{- include "falcon-clusterguard.cgControllerLabelsWithKacDiscovery" . | nindent 4 }}
 type: kubernetes.io/tls
 data:
   tls.crt: {{ $webhookCert.Cert | b64enc }}
@@ -208,12 +206,6 @@ spec:
             - client
             - "-port={{ .Values.clusterguardController.webhookPort }}"
           env:
-            {{- /* TODO: Remove __CS_IAR_NAMESPACE, only needed temporarily for testing */}}
-            - name: __CS_IAR_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  apiVersion: v1
-                  fieldPath: metadata.namespace
             - name: __CS_POD_NAMESPACE
               valueFrom:
                 fieldRef:

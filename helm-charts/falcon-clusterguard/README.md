@@ -1273,6 +1273,8 @@ Common causes:
 
 #### `spec.selector: Invalid value: ... field is immutable`
 
+##### Node sensor DaemonSet
+
 ```text
 Error: UPGRADE FAILED: ... DaemonSet.apps "falcon-sensor" is invalid: spec.selector: Invalid value: {...}: field is immutable
 ```
@@ -1299,6 +1301,28 @@ Nodes aren't protected between the delete and the new pods starting, so run the 
 Each node keeps its agent ID (AID), because the sensor stores it on the node and the cleanup
 DaemonSet only runs on `helm uninstall`. Don't delete with `--cascade=orphan`: the new DaemonSet
 doesn't adopt the old pods, so each node would run two node sensors.
+
+##### Clusterguard controller Deployment
+
+```text
+Error: UPGRADE FAILED: ... Deployment.apps "falcon-clusterguard-controller" is invalid: spec.selector: Invalid value: {...}: field is immutable
+```
+
+This chart version adds the `app.kubernetes.io/instance` and `app.kubernetes.io/component` labels to the clusterguard
+controller selector. An upgrade from an earlier FCG version fails with this error. Delete the Deployment with
+`--cascade=orphan`, then run the upgrade:
+
+```bash
+kubectl delete deployment falcon-clusterguard-controller -n falcon-system --cascade=orphan
+helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
+```
+
+`--cascade=orphan` deletes the Deployment and keeps its pods running. The new Deployment adopts the running pods and
+replaces them with a rolling update, so the clusterguard controller keeps running during the upgrade. Run the upgrade
+right away: no Deployment replaces a pod that fails between the two commands.
+
+If the release name changed, the running pods do not match the new selector. Delete the Deployment without
+`--cascade=orphan`, then upgrade.
 
 #### `exists and cannot be imported into the current release`
 

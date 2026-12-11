@@ -16,7 +16,7 @@ spec:
   secretName: falcon-cg-controller-tls
   secretTemplate:
     labels:
-      app: falcon-kac
+      {{- include "falcon-clusterguard.kacDiscoveryLabel" . | nindent 6 }}
   issuerRef:
     {{- toYaml .Values.certManager.issuerRef | nindent 4 }}
   duration: "{{ mul .Values.clusterguardController.certExpiration 24 }}h"

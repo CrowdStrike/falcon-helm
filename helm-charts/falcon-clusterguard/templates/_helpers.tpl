@@ -109,6 +109,9 @@ Common Node labels
 {{- define "falcon-clusterguard.nodeLabels" -}}
 helm.sh/chart: {{ include "falcon-clusterguard.chart" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
 {{ include "falcon-clusterguard.nodeSelectorLabels" . }}
 {{- end }}
 
@@ -130,30 +133,48 @@ app: falcon-sensor
 {{- end }}
 
 {{/*
-CG Controller labels without selector label
+CG Controller labels with the kac discovery label.
 */}}
-{{- define "falcon-clusterguard.cgControllerLabelsWithoutSelector" -}}
+{{- define "falcon-clusterguard.cgControllerLabelsWithKacDiscovery" -}}
 helm.sh/chart: {{ include "falcon-clusterguard.chart" . }}
+{{ include "falcon-clusterguard.kacDiscoveryLabel" . }}
 app.kubernetes.io/component: fcg-controller
 app.kubernetes.io/name: {{ include "falcon-clusterguard.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-crowdstrike.com/provider: crowdstrike
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+KAC discovery label. The `app: falcon-kac` label is necessary for IAR to discover the KAC webhook service and cert.
+*/}}
+{{- define "falcon-clusterguard.kacDiscoveryLabel" -}}
+app: falcon-kac
 {{- end }}
 
 {{/*
 Common CG Controller labels
 */}}
 {{- define "falcon-clusterguard.cgControllerLabels" -}}
+helm.sh/chart: {{ include "falcon-clusterguard.chart" . }}
+app.kubernetes.io/name: {{ include "falcon-clusterguard.name" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
 {{ include "falcon-clusterguard.cgControllerSelectorLabels" . }}
-{{ include "falcon-clusterguard.cgControllerLabelsWithoutSelector" . }}
 {{- end }}
 
 {{/*
 CG Controller specific selector labels (used by the cg-controller workloads)
 */}}
 {{- define "falcon-clusterguard.cgControllerSelectorLabels" -}}
-app: falcon-clusterguard
+app: falcon-clusterguard-controller
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: fcg-controller
+crowdstrike.com/provider: crowdstrike
 {{- end }}
 
 {{/*

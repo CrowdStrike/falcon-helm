@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,maximum-scale=2">
+    <title>CrowdStrike Falcon Helm Repository | CrowdStrike Falcon Helm Chart</title>
+    <meta name="description" content="Helm charts for running CrowdStrike Falcon with Kubernetes">
+    <link rel="canonical" href="https://crowdstrike.github.io/falcon-helm/">
+    <meta property="og:title" content="CrowdStrike Falcon Helm Repository">
+    <meta property="og:description" content="Helm charts for running CrowdStrike Falcon with Kubernetes">
+    <meta property="og:url" content="https://crowdstrike.github.io/falcon-helm/">
+    <meta property="og:site_name" content="CrowdStrike Falcon Helm Chart">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="https://www.crowdstrike.com/wp-content/uploads/2018/09/favicon-96x96.png" type="image/png" sizes="16x16">
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { color: #373737; background: #212121; font-size: 16px; line-height: 1.5;
+             font-family: 'Myriad Pro', Calibri, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+      h1, h3 { margin: 10px 0; font-weight: 700; color: #222; letter-spacing: -1px;
+               font-family: 'Lucida Grande', Calibri, Helvetica, Arial, sans-serif; }
+      h1 { font-size: 36px; }
+      h3 { font-size: 24px; margin-top: 30px; }
+      p { margin: 10px 0 15px 0; }
+      a { color: #0F79D0; text-decoration: none; }
+      a:hover, a:focus { text-decoration: underline; }
+      pre, code { color: #222; background-color: #fff; font-size: 0.875em; border-radius: 2px;
+                  font-family: Monaco, "Bitstream Vera Sans Mono", "Lucida Console", Terminal, monospace; }
+      pre { padding: 10px; box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); overflow: auto; }
+      code { padding: 3px; margin: 0 3px; box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); }
+      pre code { display: block; padding: 0; margin: 0; box-shadow: none; }
+      .inner { position: relative; max-width: 640px; padding: 20px 10px; margin: 0 auto; }
+      #header_wrap { background: linear-gradient(to top, #373737, #212121); }
+      #header_wrap .inner { padding: 50px 10px 30px 10px; }
+      #header_logo { text-align: center; }
+      #header_logo img { padding: 5px; border: 1px solid #ebebeb; box-shadow: 0 0 5px #ebebeb; vertical-align: middle; }
+      #project_title { margin: 0; color: #fff; font-size: 42px; text-shadow: #111 0 0 10px; }
+      #project_tagline { color: #fff; font-size: 24px; font-weight: 300; text-shadow: #111 0 0 10px; }
+      #main_content_wrap { background: #f2f2f2; border-top: 1px solid #111; border-bottom: 1px solid #111; }
+      #main_content { padding-top: 40px; }
+      footer p { color: #f2f2f2; }
+      footer a { color: #f2f2f2; text-decoration: underline; }
+      @media screen and (max-width: 480px) {
+        body { font-size: 14px; }
+        #project_title { font-size: 32px; }
+        h1 { font-size: 28px; }
+        h3 { font-size: 21px; }
+        code, pre { font-size: 11px; }
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="header_wrap">
+      <header class="inner">
+        <p id="header_logo"><a href="https://crowdstrike.com"><img src="https://www.crowdstrike.com/wp-content/uploads/2018/09/favicon-96x96.png" alt="CrowdStrike logo"></a></p>
+        <h1 id="project_title">falcon-helm</h1>
+        <p id="project_tagline">Helm charts for running CrowdStrike Falcon with Kubernetes</p>
+      </header>
+    </div>
+
+    <div id="main_content_wrap">
+      <main id="main_content" class="inner">
+        <h1>CrowdStrike Falcon Helm Repository</h1>
+
+        <h3>Add the CrowdStrike Falcon Helm repository</h3>
+        <pre><code>helm repo add crowdstrike https://crowdstrike.github.io/falcon-helm</code></pre>
+
+        <h3>Install CrowdStrike Falcon Helm Chart</h3>
+        <pre><code>helm upgrade --install falcon-helm crowdstrike/falcon-sensor \
+    --set falcon.cid="&lt;CrowdStrike_CID&gt;" \
+    --set node.image.repository="&lt;Your_Registry&gt;/falcon-node-sensor"</code></pre>
+
+        <p>Above command will install the CrowdStrike Falcon Helm Chart with the release name <code>falcon-helm</code> in the namespace your <code>kubectl</code> context is currently set to.
+        You can also install into a customized namespace by running the following:</p>
+
+        <pre><code>helm upgrade --install falcon-helm crowdstrike/falcon-sensor \
+    -n falcon-system --create-namespace \
+    --set falcon.cid="&lt;CrowdStrike_CID&gt;" \
+    --set node.image.repository="&lt;Your_Registry&gt;/falcon-node-sensor"</code></pre>
+
+        <p>For more details please see the <a href="https://github.com/CrowdStrike/falcon-helm">falcon-helm</a> repository.</p>
+      </main>
+    </div>
+
+    <div id="footer_wrap">
+      <footer class="inner">
+        <p>falcon-helm maintained by <a href="https://github.com/CrowdStrike">CrowdStrike</a></p>
+        <p>Published with <a href="https://pages.github.com">GitHub Pages</a></p>
+      </footer>
+    </div>
+  </body>
+</html>

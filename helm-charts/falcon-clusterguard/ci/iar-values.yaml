@@ -1,0 +1,8 @@
+falcon:
+  cid: 1234567890ABCDEF1234567890ABCDEF-12
+clusterName: "test-cluster12.test"
+imageAnalyzer:
+  enabled: true
+  crowdstrikeConfig:
+    clientID: "abcdefABCDEF0123456789abcdefABCD"
+    clientSecret: "abcdefABCDEF0123456789abcdefABCDEF012345"

@@ -11,7 +11,8 @@ more.
 > [!WARNING]
 > **Node mode is no longer supported starting with chart version 2.0.0.** Installing or upgrading with
 > `node.enabled=true` fails. Use the [falcon-clusterguard](../falcon-clusterguard/README.md) chart to deploy the Falcon sensor to
-> Kubernetes nodes. This chart now deploys only the Falcon Container sensor
+> Kubernetes nodes, and see [Migrating from falcon-sensor and falcon-kac](../falcon-clusterguard/README.md#migrating-from-falcon-sensor-and-falcon-kac)
+> to move an existing node deployment. This chart now deploys only the Falcon Container sensor
 > (`node.enabled=false`, `container.enabled=true`).
 
 ## Table of Contents

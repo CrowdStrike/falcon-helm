@@ -5,11 +5,5 @@ dependencies:
 - name: falcon-sensor
   repository: file://../falcon-sensor
   version: 1.37.0
-- name: falcon-kac
-  repository: file://../falcon-kac
-  version: 1.7.0
-- name: falcon-image-analyzer
-  repository: file://../falcon-image-analyzer
-  version: 1.2.1
-digest: sha256:a3057d449ca8dd88ba6a67853e586350e06578fab31eb8f2b8d6af3bc8ac364a
-generated: "2026-12-16T17:11:08.006392-05:00"
+digest: sha256:3252344e2b56392d813b4e2b789fa345c11dded879068e84f4f9612f5ad8d5a6
+generated: "2026-12-16T16:27:49.932053-05:00"

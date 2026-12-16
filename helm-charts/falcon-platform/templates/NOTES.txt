@@ -8,6 +8,7 @@ container registry accessible to your Kubernetes deployment.
 ## Enabled Components
 
 {{- $anyEnabled := false }}
+
 {{- if (index .Values "falcon-clusterguard").enabled }}
 {{- $anyEnabled = true }}
 {{- $fcg := index .Values "falcon-clusterguard" }}
@@ -66,13 +67,13 @@ container registry accessible to your Kubernetes deployment.
 
 ✓ Falcon Sensor - Runtime {{ $sensorType }} Protection
   - Deployment: {{ $sensorDeploymentType }}
-  - Backend: {{ (index .Values "falcon-sensor").node.backend | default "bpf" }}
   - Namespace: {{ (index .Values "falcon-sensor").namespaceOverride }}
 
 {{- if (index .Values "falcon-sensor").node.enabled }}
 
-CrowdStrike Falcon sensors will deploy across all nodes in your Kubernetes cluster after
-installing this Helm chart. The default image name to deploy a kernel sensor to a node is `falcon-node-sensor`.
+    {{ "\033[33m" }}WARNING: falcon-sensor node mode is deprecated.
+    Node sensor is now part of falcon-clusterguard. Set falcon-sensor.node.enabled=false
+    and enable falcon-clusterguard to migrate.{{ "\033[0m" }}
   {{- if (index .Values "falcon-sensor").node.backend }}
 
     {{ "\033[33m" }}WARNING: falcon-sensor.node.backend is deprecated and will be ignored.
@@ -88,20 +89,14 @@ The default image name to deploy the pod sensor is `falcon-sensor`.
 {{- end }}
 {{- end }}
 
-{{- if (index .Values "falcon-kac").enabled }}
-{{- $anyEnabled = true }}
+{{- /* falcon-image-analyzer is no longer a subchart; its values only remain from older releases
+       (for example with --reuse-values). Warn instead of reporting a component that isn't deployed. */}}
+{{- if (index .Values "falcon-image-analyzer" | default dict).enabled }}
 
-✓ Falcon Kubernetes Admission Controller - Policy Enforcement
-  - Admission Control Webhook: {{ if (index .Values "falcon-kac").admissionControl.enabled }}enabled{{ else }}disabled{{ end }}
-  - Namespace: {{ (index .Values "falcon-kac").namespaceOverride }}
-{{- end }}
-
-{{- if (index .Values "falcon-image-analyzer").enabled }}
-{{- $anyEnabled = true }}
-
-✓ Falcon Image Analyzer - Container Image Vulnerability Scanning and Assessment
-  - Mode: {{ if (index .Values "falcon-image-analyzer").deployment.enabled }}watcher{{ else if (index .Values "falcon-image-analyzer").daemonset.enabled }}socket{{ end }}
-  - Namespace: {{ (index .Values "falcon-image-analyzer").namespaceOverride }}
+{{ "\033[33m" }}WARNING: falcon-image-analyzer is no longer part of falcon-platform, so the
+falcon-image-analyzer.* values are ignored and no standalone image analyzer is deployed.
+The image analyzer is now part of falcon-clusterguard: move these settings to
+falcon-clusterguard.imageAnalyzer.*.{{ "\033[0m" }}
 {{- end }}
 
 {{- if not $anyEnabled }}

@@ -55,7 +55,9 @@ built around a single container image.
   - [Image Analyzer Options](#image-analyzer-options)
 - [OpenShift Compatibility](#openshift-compatibility)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
+  - [Remove FCG Permanently](#remove-fcg-permanently)
 - [Troubleshooting](#troubleshooting)
+  - [Node Sensor Cleanup Does Not Complete](#node-sensor-cleanup-does-not-complete)
   - [Upgrade Errors](#upgrade-errors)
 - [Chart Layout](#chart-layout)
 
@@ -737,8 +739,6 @@ The following table lists the configurable parameters for the FCG node sensor Da
 | `nodeSensor.podAnnotations`                | Annotations applied to node sensor pods                                                                                      | `{}`                                             |
 | `nodeSensor.podLabels`                     | Additional labels applied to node sensor pods. Note: may affect WorkloadAllowlists on GKE Autopilot.                         | `{}`                                             |
 | `nodeSensor.terminationGracePeriod`        | Seconds to wait for node sensor pods to stop gracefully                                                                      | `60`                                             |
-| `nodeSensor.hooks.postDelete.enabled`      | Run a cleanup DaemonSet during `helm uninstall` to remove `/opt/CrowdStrike` from all nodes                                  | `true`                                           |
-| `nodeSensor.cleanupOnly`                   | Run the cleanup DaemonSet only (skip the main sensor DaemonSet). Requires `nodeSensor.hooks.postDelete.enabled: true`.       | `false`                                          |
 
 GKE and GKE Autopilot settings (`gke.*`) are in [Cloud Provider Configuration](#cloud-provider-configuration).
 
@@ -1201,43 +1201,82 @@ helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
 helm uninstall falcon-clusterguard -n falcon-system
 ```
 
-You may also want to delete the namespace:
+`helm uninstall` removes the FCG workloads. It does not remove `/opt/CrowdStrike` from the nodes, so a later
+reinstall or upgrade reuses each node's agent ID (AID).
 
-```bash
-kubectl delete ns falcon-system
-```
+### Remove FCG Permanently
+
+To remove FCG from the cluster permanently, remove `/opt/CrowdStrike` from every node after the uninstall. Install a
+separate release with `cleanupOnly=true` and the values file that you used for FCG. This release deploys only the
+node cleanup DaemonSet. No other FCG workload is deployed, and no Falcon CID is required.
+
+> [!WARNING]
+> Run the cleanup only to remove FCG permanently. The cleanup removes the sensor and its AID from every node.
+
+1. Uninstall FCG:
+
+   ```bash
+   helm uninstall falcon-clusterguard -n falcon-system
+   ```
+
+2. Install the cleanup release:
+
+   ```bash
+   helm install falcon-clusterguard-cleanup crowdstrike/falcon-clusterguard -n falcon-system \
+     -f falcon-clusterguard-values.yaml \
+     --set cleanupOnly=true
+   ```
+
+   With the `falcon-platform` chart, set `falcon-clusterguard.cleanupOnly=true` instead.
+
+3. Wait for the cleanup to complete on every node:
+
+   ```bash
+   kubectl rollout status daemonset/falcon-clusterguard-cleanup-node-cleanup \
+     -n falcon-system --timeout=10m
+   ```
+
+   The command succeeds only when the cleanup completed on every node. A node that fails the cleanup keeps retrying,
+   and the command fails when the timeout expires. See
+   [Node Sensor Cleanup Does Not Complete](#node-sensor-cleanup-does-not-complete).
+
+4. Optionally, confirm that `/opt/CrowdStrike` is gone from every node:
+
+   ```bash
+   for node in $(kubectl get nodes -o name); do
+     echo -n "${node#node/}: "
+     kubectl debug "$node" -n falcon-system --image=busybox -q --attach=true --profile=general -- \
+       /bin/sh -c 'if test -d /host/opt/CrowdStrike; then echo "still present"; else echo "removed"; fi'
+   done
+   kubectl delete pod -n falcon-system -l app.kubernetes.io/managed-by=kubectl-debug
+   ```
+
+   `kubectl debug` mounts the node filesystem at `/host`.
+
+5. Uninstall the cleanup release and delete the namespace:
+
+   ```bash
+   helm uninstall falcon-clusterguard-cleanup -n falcon-system
+   kubectl delete ns falcon-system
+   ```
 
 ## Troubleshooting
 
-### Node Sensor Cleanup DaemonSet Fails
+### Node Sensor Cleanup Does Not Complete
 
-After uninstall, the cleanup DaemonSet removes `/opt/CrowdStrike` from all nodes. If it fails,
-you can run the cleanup manually:
-
-```bash
-helm install falcon-clusterguard crowdstrike/falcon-clusterguard \
-  -n falcon-system \
-  --set image.repository="<Your_Registry>/falcon-clusterguard" \
-  --set image.tag="<FCG_VERSION>" \
-  --set nodeSensor.enabled=true \
-  --set nodeSensor.cleanupOnly=true
-```
-
-Validate removal:
+The cleanup runs in the `cleanup-opt-crowdstrike` init container of each cleanup pod. On a node where the cleanup
+fails, the pod shows `Init:Error` or `Init:CrashLoopBackOff` and retries. List the cleanup pods that are not ready, then read the
+log of the failed node:
 
 ```bash
-for node in $(kubectl get nodes -o name); do
-  echo -n "$node: "
-  kubectl debug $node -it --image=busybox -- /bin/sh -c \
-    'if test -d /opt/CrowdStrike; then echo "CrowdStrike directory still exists"; else echo "CrowdStrike directory successfully deleted"; fi'
-done
+kubectl get pods -n falcon-system -o wide \
+  -l app.kubernetes.io/name=falcon-clusterguard-node-cleanup,app.kubernetes.io/instance=falcon-clusterguard-cleanup
+kubectl logs -n falcon-system <pod> -c cleanup-opt-crowdstrike
 ```
 
-Then uninstall the cleanup release:
-
-```bash
-helm uninstall falcon-clusterguard -n falcon-system
-```
+The cleanup runs only on nodes that the tolerations and `nodeAffinity` in your values file allow. Use the values file
+that you used for FCG. After you resolve the cause, the pod retries automatically. Uninstall the cleanup release only
+after `kubectl rollout status` succeeds.
 
 ### Admission Webhook Not Receiving Requests
 

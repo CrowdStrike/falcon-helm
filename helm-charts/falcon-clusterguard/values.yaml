@@ -6,6 +6,10 @@
 #   - Falcon node-sensor DaemonSet (kernel/eBPF endpoint protection)
 #   - Falcon clusterguard-controller (validating webhook for K8s workloads + metadata service for visibility)
 
+# Deploy only the node cleanup DaemonSet, which removes the Falcon sensor files from every node. Use it only to
+# remove FCG from the cluster permanently. See "Uninstall Helm Chart" in the chart README.
+cleanupOnly: false
+
 # Falcon Cluster Guard can usually discover the clusterName automatically so setting clusterName here is normally
 # not necessary, but in some cases the clusterName cannot be discovered, e.g. for self-hosted
 # kubernetes clusters such as MicroK8s. In those cases, the clusterName can be manually set here.
@@ -224,14 +228,6 @@ nodeSensor:
 
   # How long to wait for FCG pods to stop gracefully
   terminationGracePeriod: 60
-
-  hooks:
-    # Settings for the node post-delete helm hook
-    postDelete:
-      enabled: true
-
-  # Enable to run cleanup for the prior daemonset deployment (skip main DaemonSet)
-  cleanupOnly: false
 
   # Guardian Local Proxy configuration.
   # When enabled, a node-local falcon-proxy Service is created and the sensor container

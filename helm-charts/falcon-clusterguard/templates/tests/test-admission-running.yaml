@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") -}}
 {{- $fullname := include "falcon-clusterguard.fullname" . -}}
 {{- $admissionControl := include "falcon-clusterguard.admissionControlEnabled" . | eq "true" -}}
 apiVersion: v1

@@ -1,4 +1,4 @@
-{{- if and .Values.imageAnalyzer.enabled (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "false") }}
+{{- if and (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "false") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

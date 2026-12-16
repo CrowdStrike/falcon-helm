@@ -1,0 +1,57 @@
+{{- if and .Values.cleanupOnly .Values.testing.enabled -}}
+{{- /*
+Checks a cleanupOnly release: the cleanup DaemonSet rolled out on every node, so each node's cleanup init
+container completed. Runs as the shared test ServiceAccount from test-cluster-permissions.yaml.
+*/ -}}
+{{- $fullname := include "falcon-clusterguard.fullname" . -}}
+{{- $cleanupSelector := printf "app.kubernetes.io/name=%s-node-cleanup,app.kubernetes.io/instance=%s" (include "falcon-clusterguard.name" .) .Release.Name -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ $fullname }}-test-node-cleanup"
+  namespace: {{ include "falcon-clusterguard.namespace" . }}
+  labels:
+    {{- include "falcon-clusterguard.testLabels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test-success
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    sensor.falcon-system.crowdstrike.com/injection: disabled
+spec:
+  containers:
+    - name: kubectl
+      image: docker.io/bitnami/kubectl
+      imagePullPolicy: IfNotPresent
+      command:
+        - /bin/sh
+        - -c
+        - |
+          {{- include "falcon-clusterguard.testShellFunctions" . | nindent 10 }}
+
+          echo "--- Checking cleanup-only mode ---"
+          check_absent daemonset "{{ include "falcon-clusterguard.nodeDaemonsetName" . }}"
+          check_rollout daemonset "{{ $fullname }}-node-cleanup"
+          check_pods_running "node cleanup" "{{ $cleanupSelector }}"
+
+          echo "--- Checking the cleanup completed on every node ---"
+          {{- /* The cleanup runs in the init container; a pod is Running only after it exits 0. A failing init
+                 container restarts and waits between attempts, so its exit code is in lastState instead. */}}
+          for POD in ${PODS}; do
+            INIT='{.status.initContainerStatuses[?(@.name=="cleanup-opt-crowdstrike")]'
+            EXIT_CODE=$(kubectl get pod "${POD}" -n "${NS}" -o jsonpath="${INIT}.state.terminated.exitCode}" 2>/dev/null)
+            [ -z "${EXIT_CODE}" ] && EXIT_CODE=$(kubectl get pod "${POD}" -n "${NS}" -o jsonpath="${INIT}.lastState.terminated.exitCode}" 2>/dev/null)
+            check_equal "pod '${POD}' cleanup init container exit code" "${EXIT_CODE:-none}" "0"
+          done
+
+          finish
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        seccompProfile:
+          type: RuntimeDefault
+        capabilities:
+          drop: [ALL]
+  serviceAccountName: {{ $fullname }}-test-sa
+  restartPolicy: Never
+{{- end -}}

@@ -1,4 +1,4 @@
-{{- if and .Values.imageAnalyzer.enabled .Values.certManager.enabled }}
+{{- if and (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") .Values.certManager.enabled }}
 {{- /*
 Image Analyzer agent service certificate, issued directly by the configured issuer.
 Written to the same Secret the Helm-generated certificate uses (image-analyzer/tls-secret.yaml),

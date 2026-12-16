@@ -1,4 +1,4 @@
-{{- if and .Values.nodeSensor.enabled .Values.nodeSensor.hooks.postDelete.enabled }}
+{{- if .Values.cleanupOnly }}
   {{- $imagePullSecret := include "falcon-clusterguard.imagePullSecret" . }}
   {{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . }}
 apiVersion: v1
@@ -8,31 +8,6 @@ metadata:
   namespace: {{ include "falcon-clusterguard.namespace" . }}
   labels:
     {{- include "falcon-clusterguard.nodeLabels" . | nindent 4 }}
-  annotations:
-    {{- if not .Values.nodeSensor.cleanupOnly }}
-    "helm.sh/hook": post-delete
-    "helm.sh/hook-weight": "0"
-    {{- end }}
-
-{{- if $registryConfigJson }}
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ include "falcon-clusterguard.cleanupPullSecretName" . }}
-  namespace: {{ include "falcon-clusterguard.namespace" . }}
-  labels:
-    {{- include "falcon-clusterguard.nodeLabels" . | nindent 4 }}
-  {{- if not .Values.nodeSensor.cleanupOnly }}
-  annotations:
-    "helm.sh/hook": post-delete
-    "helm.sh/hook-delete-policy": hook-succeeded
-  {{- end }}
-type: kubernetes.io/dockerconfigjson
-data:
-  .dockerconfigjson: {{ $registryConfigJson }}
-{{- end }}
-
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -50,15 +25,12 @@ metadata:
     {{- range $key, $value := .Values.nodeSensor.daemonset.labels }}
     {{ $key }}: {{ $value | quote }}
     {{- end }}
+  {{- with .Values.nodeSensor.daemonset.annotations }}
   annotations:
-    {{- if not .Values.nodeSensor.cleanupOnly }}
-    "helm.sh/hook": post-delete
-    "helm.sh/hook-weight": "1"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-    {{- end }}
-    {{- range $key, $value := .Values.nodeSensor.daemonset.annotations }}
+    {{- range $key, $value := . }}
     {{ $key }}: {{ $value | quote }}
     {{- end }}
+  {{- end }}
 spec:
   selector:
     matchLabels:
@@ -95,7 +67,7 @@ spec:
         - name: {{ $imagePullSecret }}
         {{- end }}
         {{- if $registryConfigJson }}
-        - name: {{ include "falcon-clusterguard.cleanupPullSecretName" . }}
+        - name: {{ include "falcon-clusterguard.pullSecretName" . }}
         {{- end }}
       {{- end }}
       {{- with .Values.nodeSensor.daemonset.tolerations }}

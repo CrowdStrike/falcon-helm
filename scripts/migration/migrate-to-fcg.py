@@ -755,11 +755,20 @@ def migrate(values: dict, warnings: list,
 
         direct_node_keys = [
             "enabled", "daemonset", "podAnnotations", "podLabels",
-            "terminationGracePeriod", "hooks", "cleanupOnly",
+            "terminationGracePeriod",
         ]
         for k in direct_node_keys:
             if k in sensor_node:
                 node[k] = copy_value(sensor_node[k])
+
+        # FCG has no Helm uninstall hook: node cleanup now requires a separate release with a top-level cleanupOnly option.
+        for k in ("hooks", "cleanupOnly"):
+            if k in sensor_node:
+                warnings.append(
+                    f"falcon-sensor.node.{k} has been omitted — FCG does not clean up nodes on helm uninstall. "
+                    "To remove FCG permanently, run a separate cleanupOnly release after uninstalling. "
+                    "See the next steps below."
+                )
 
         # node.gke.* (autopilot, allowlist versions) moves to the FCG top level, shared with
         # the image analyzer. Assigned before fcg["nodeSensor"] so it sits ahead of nodeSensor
@@ -1025,6 +1034,8 @@ COMMENT_RULES = [
     (("falcon-sensor", "node", "gke"), [F + ("gke",)], False),
     (("falcon-sensor", "node", "openshift"), [F + ("openshift",)], False),
     (("falcon-sensor", "node", "backend"), [], False),
+    (("falcon-sensor", "node", "hooks"), [], False),
+    (("falcon-sensor", "node", "cleanupOnly"), [], False),
     (("falcon-sensor", "node", "image"), [F + ("image",)], False),
     (("falcon-sensor", "node", "image", "pullSecrets"), [F + ("image", "pullSecret")], False),
     (("falcon-sensor", "namespaceOverride"), [F + ("namespaceOverride",), ("falcon-sensor", "namespaceOverride")], False),
@@ -1582,6 +1593,21 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
 4) Clean up deprecated namespaces once stable:
 
    kubectl delete ns falcon-kac falcon-image-analyzer
+""")
+    if node_enabled:
+        print(f"""5) To remove FCG from the cluster permanently later:
+
+   helm uninstall does not remove /opt/CrowdStrike from the nodes. After you uninstall the release,
+   install a separate cleanup release with the same values, wait for the cleanup to complete on
+   every node, then uninstall it:
+
+   helm uninstall {release_name} -n {release_ns}
+   helm install falcon-cleanup crowdstrike/falcon-platform -n {release_ns} \\
+     -f {output_path} --set falcon-clusterguard.cleanupOnly=true
+   kubectl rollout status daemonset/falcon-cleanup-falcon-clusterguard-node-cleanup -n {fcg_ns} --timeout=10m
+   helm uninstall falcon-cleanup -n {release_ns}
+
+   Skip this step when you reinstall or upgrade FCG: the node sensor reuses /opt/CrowdStrike.
 """)
     print(sep)
 

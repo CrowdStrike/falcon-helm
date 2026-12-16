@@ -445,17 +445,29 @@ falcon-sensor:
     podAnnotations: {a: b}
     podLabels: {c: d}
     terminationGracePeriod: 30
-    hooks: {postDelete: {enabled: false}}
-    cleanupOnly: true
 """)
         node = plain(fcg["nodeSensor"])
         self.assertEqual(node["daemonset"], {"updateStrategy": "OnDelete", "maxUnavailable": 3})
         self.assertEqual(node["podAnnotations"], {"a": "b"})
         self.assertEqual(node["podLabels"], {"c": "d"})
         self.assertEqual(node["terminationGracePeriod"], 30)
-        self.assertEqual(node["hooks"], {"postDelete": {"enabled": False}})
-        self.assertIs(node["cleanupOnly"], True)
         self.assertIs(node["enabled"], True)
+
+    def test_cleanup_settings_are_not_migrated(self):
+        # FCG has no Helm uninstall hook. Node cleanup is a separate cleanupOnly release, so the old hook and
+        # cleanupOnly settings are dropped and cleanupOnly is never set in the migrated values.
+        out, fcg, warnings = migrate("""
+falcon-sensor:
+  node:
+    enabled: true
+    hooks: {postDelete: {enabled: false}}
+    cleanupOnly: true
+""")
+        self.assertNotIn("hooks", fcg["nodeSensor"])
+        self.assertNotIn("cleanupOnly", fcg["nodeSensor"])
+        self.assertNotIn("cleanupOnly", fcg)
+        self.assertTrue(warned(warnings, "falcon-sensor.node.hooks has been omitted"))
+        self.assertTrue(warned(warnings, "falcon-sensor.node.cleanupOnly has been omitted"))
 
     def test_keys_handled_elsewhere_are_not_in_node_sensor(self):
         _, fcg, _ = migrate("""
@@ -1605,6 +1617,17 @@ class TestNextSteps(unittest.TestCase):
         with redirect_stdout(buf):
             mig.print_next_steps("out.yaml", "in.yaml", "falcon", "falcon-platform", {"falcon-clusterguard": fcg})
         return buf.getvalue()
+
+    def test_full_uninstall_requires_cleanup_release(self):
+        text = self.next_steps({"namespaceOverride": "fcg-ns"})
+        self.assertIn("helm uninstall does not remove /opt/CrowdStrike", text)
+        self.assertIn("--set falcon-clusterguard.cleanupOnly=true", text)
+        self.assertIn("-n fcg-ns", text)
+        self.assertIn("node-cleanup", text)
+
+    def test_no_cleanup_guidance_without_node_sensor(self):
+        text = self.next_steps({"nodeSensor": {"enabled": False}})
+        self.assertNotIn("cleanupOnly", text)
 
     def test_all_components(self):
         text = self.next_steps({"namespaceOverride": "fcg-ns", "imageAnalyzer": {"enabled": True}})

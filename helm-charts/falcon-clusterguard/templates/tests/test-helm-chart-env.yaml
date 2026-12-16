@@ -1,4 +1,4 @@
-{{- if .Values.testing.enabled -}}
+{{- if (include "falcon-clusterguard.testingEnabled" . | eq "true") -}}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -36,7 +36,7 @@ spec:
           done
         }
 
-        {{- if and .Values.nodeSensor.enabled (not .Values.nodeSensor.cleanupOnly) }}
+        {{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
 
         echo "--- Checking HELM_CHART for the node sensor ---"
         check_configmap_env "{{ include "falcon-clusterguard.nodeConfigMapName" . }}" \
@@ -50,7 +50,7 @@ spec:
           deployment "{{ include "falcon-clusterguard.controllerName" . }}" falcon-client falcon-watcher falcon-ac
         {{- end }}
 
-        {{- if .Values.imageAnalyzer.enabled }}
+        {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
         {{- $iarKind := ternary "daemonset" "deployment" (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true") }}
 
         echo "--- Checking HELM_CHART for the image analyzer ---"

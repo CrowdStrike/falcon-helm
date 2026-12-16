@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled .Values.imageAnalyzer.enabled -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") -}}
 {{- $imageAnalyzer := .Values.imageAnalyzer -}}
 {{- $iarFullname := include "falcon-clusterguard.iarName" . -}}
 {{- $isDaemonset := include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true" -}}

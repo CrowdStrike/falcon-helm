@@ -370,14 +370,10 @@ GKE WorkloadAllowlist label for the cleanup DaemonSet
 {{- end -}}
 
 {{/*
-Service account name used by the post-delete cleanup DaemonSet
+Service account name used by the node cleanup DaemonSet (cleanupOnly)
 */}}
 {{- define "falcon-clusterguard.cleanupServiceAccountName" -}}
-{{- if not .Values.nodeSensor.cleanupOnly -}}
 {{- printf "%s-node-cleanup" (include "falcon-clusterguard.nodeServiceAccountName" .) -}}
-{{- else -}}
-{{- printf "%s-node-cleanup-standalone" (include "falcon-clusterguard.nodeServiceAccountName" .) -}}
-{{- end -}}
 {{- end -}}
 
 {{/*
@@ -460,14 +456,37 @@ __CS_VISIBILITY_CONFIGMAPS_ENABLED: {{ $configMapEnabled | toString | quote }}
 {{- end -}}
 
 {{/*
-Disable the cluster guard controller, which disables K8s metadata collection and degrades node sensor visibility
+Disable the cluster guard controller, which disables K8s metadata collection and degrades node sensor visibility.
+Always true with cleanupOnly, which deploys only the node cleanup DaemonSet.
 */}}
 {{- define "falcon-clusterguard.clusterGuardDisabled" -}}
-{{- if eq .Values.clusterguardController.disableClusterGuardController "I understand this disables K8s metadata collection and degrades node sensor visibility" -}}
+{{- if or .Values.cleanupOnly (eq .Values.clusterguardController.disableClusterGuardController "I understand this disables K8s metadata collection and degrades node sensor visibility") -}}
 true
 {{- else -}}
 false
 {{- end -}}
+{{- end -}}
+
+{{/*
+Node sensor enabled: true when nodeSensor.enabled is set, and false with cleanupOnly.
+*/}}
+{{- define "falcon-clusterguard.nodeSensorEnabled" -}}
+{{- and .Values.nodeSensor.enabled (not .Values.cleanupOnly) -}}
+{{- end -}}
+
+{{/*
+Helm tests enabled: true when testing.enabled is set, and false with cleanupOnly. The tests check FCG workloads,
+which cleanupOnly does not deploy.
+*/}}
+{{- define "falcon-clusterguard.testingEnabled" -}}
+{{- and .Values.testing.enabled (not .Values.cleanupOnly) -}}
+{{- end -}}
+
+{{/*
+Image analyzer enabled: true when imageAnalyzer.enabled is set, and false with cleanupOnly.
+*/}}
+{{- define "falcon-clusterguard.imageAnalyzerEnabled" -}}
+{{- and .Values.imageAnalyzer.enabled (not .Values.cleanupOnly) -}}
 {{- end -}}
 
 {{/*
@@ -600,14 +619,6 @@ Used by the Secret itself and by every workload that pulls the FCG image.
 */}}
 {{- define "falcon-clusterguard.pullSecretName" -}}
 {{- printf "%s-pull-secret" (include "falcon-clusterguard.fullname" .) -}}
-{{- end -}}
-
-{{/*
-Name of the post-delete hook copy of the image pull Secret used by the node cleanup DaemonSet.
-helm uninstall deletes the main pull Secret before post-delete hooks run, so the cleanup needs its own copy.
-*/}}
-{{- define "falcon-clusterguard.cleanupPullSecretName" -}}
-{{- printf "%s-pull-secret-cleanup" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 
 {{/*

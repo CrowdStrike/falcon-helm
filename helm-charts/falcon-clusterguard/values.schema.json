@@ -2,6 +2,11 @@
     "$schema": "http://json-schema.org/schema#",
     "type": "object",
     "properties": {
+        "cleanupOnly": {
+            "type": "boolean",
+            "default": false,
+            "description": "Deploy only the node cleanup DaemonSet. Use after uninstalling FCG to remove Falcon sensor files from every node."
+        },
         "clusterName": {
             "type": ["null", "string"]
         },
@@ -343,24 +348,6 @@
                 "terminationGracePeriod": {
                     "type": "integer",
                     "minimum": 0
-                },
-                "hooks": {
-                    "type": "object",
-                    "properties": {
-                        "postDelete": {
-                            "type": "object",
-                            "properties": {
-                                "enabled": {
-                                    "type": "boolean",
-                                    "default": true
-                                }
-                            }
-                        }
-                    }
-                },
-                "cleanupOnly": {
-                    "type": "boolean",
-                    "default": false
                 },
                 "guardian": {
                     "type": "object",

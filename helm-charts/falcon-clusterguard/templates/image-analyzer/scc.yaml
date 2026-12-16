@@ -1,6 +1,6 @@
 {{- $imageAnalyzer := .Values.imageAnalyzer }}
 {{- $daemonsetEnabled := include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true" }}
-{{- if $imageAnalyzer.enabled }}
+{{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 {{- if and (include "falcon-clusterguard.openshiftEnabled" . | eq "true") (include "falcon-clusterguard.openshiftIARCreateSCC" . | eq "true") }}
 apiVersion: security.openshift.io/v1
 kind: SecurityContextConstraints

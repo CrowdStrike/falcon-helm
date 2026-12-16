@@ -1,4 +1,4 @@
-{{- if .Values.testing.labelNamespace }}
+{{- if and .Values.testing.labelNamespace (not .Values.cleanupOnly) }}
 {{- $fullname := include "falcon-clusterguard.fullname" . }}
 ---
 apiVersion: v1

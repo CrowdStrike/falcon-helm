@@ -1,0 +1,43 @@
+{{- if (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "falcon-clusterguard.cgControllerConfigMapName" . }}
+  namespace: {{ include "falcon-clusterguard.namespace" . }}
+  labels:
+    {{- include "falcon-clusterguard.cgControllerLabels" . | nindent 4 }}
+data:
+  HELM_CHART: {{ include "falcon-clusterguard.helmChart" . | quote }}
+  FALCON_MODE: fcg_controller
+  __CS_ADMISSION_CONTROL_ENABLED: {{ include "falcon-clusterguard.admissionControlEnabled" . | quote }}
+  __CS_GRPC_API_ENABLED: "true"
+  {{- if .Values.clusterguardController.tlsVersionMinimum }}
+  __CS_TLS_PROTOCOL_MIN: {{ .Values.clusterguardController.tlsVersionMinimum | quote }}
+  {{- end }}
+
+  {{- include "falcon-clusterguard.generateWatcherEnvVars" . | nindent 2 }}
+
+  {{- if not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") }}
+  FALCONCTL_OPT_CID: {{ include "falcon-clusterguard.falconCid" . | quote }}
+  {{- if .Values.falcon.provisioning_token }}
+  FALCONCTL_OPT_PROVISIONING_TOKEN: {{ .Values.falcon.provisioning_token | quote }}
+  {{- end }}
+  {{- end }}
+
+  {{- with include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.clusterguardController) | trim }}
+  {{- . | nindent 2 }}
+  {{- end }}
+
+{{- if .Values.clusterName }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: falcon-kac-meta
+  namespace: {{ include "falcon-clusterguard.namespace" . }}
+  labels:
+    {{- include "falcon-clusterguard.cgControllerLabels" . | nindent 4 }}
+data:
+  ClusterName: {{ .Values.clusterName | quote }}
+{{- end }}
+{{- end }}

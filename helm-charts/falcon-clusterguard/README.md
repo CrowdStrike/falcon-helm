@@ -11,6 +11,7 @@ built around a single container image.
 ## Table of Contents
 
 - [What is FCG?](#what-is-fcg)
+- [Migrating from falcon-sensor and falcon-kac](#migrating-from-falcon-sensor-and-falcon-kac)
 - [Kubernetes Cluster Compatibility](#kubernetes-cluster-compatibility)
 - [Dependencies](#dependencies)
   - [Helm Chart Support for FCG Versions](#helm-chart-support-for-fcg-versions)
@@ -50,6 +51,7 @@ built around a single container image.
 - [OpenShift Compatibility](#openshift-compatibility)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
 - [Troubleshooting](#troubleshooting)
+  - [Upgrade Errors](#upgrade-errors)
 - [Chart Layout](#chart-layout)
 
 ## What is FCG?
@@ -66,6 +68,77 @@ unified installer built around a single container image. FCG provides:
 > **Note:** FCG does not currently support container sidecar injection. If you need the
 > Falcon Container sensor (sidecar mode), continue using the `falcon-sensor` chart with
 > `container.enabled=true`.
+
+## Migrating from falcon-sensor and falcon-kac
+
+If you are currently using `falcon-sensor` (node mode), `falcon-kac`, and/or `falcon-image-analyzer`,
+use the migration script to generate a new values file:
+
+```bash
+# From individual chart values files
+python3 scripts/migration/migrate-to-fcg.py \
+  --sensor-values my-sensor-values.yaml \
+  --kac-values my-kac-values.yaml \
+  --iar-values my-iar-values.yaml \
+  --fcg-image-repo <fcg-repo> \
+  --fcg-image-tag <fcg-tag>
+
+# From a falcon-platform umbrella values file
+python3 scripts/migration/migrate-to-fcg.py --platform-values my-platform-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag>
+
+# Interactive guided wizard
+python3 scripts/migration/migrate-to-fcg.py --interactive
+```
+
+> [!NOTE]
+> The script has no default FCG image repository, tag, or digest yet. Pass `--fcg-image-repo`
+> and `--fcg-image-tag` (or `--fcg-image-digest`), or enter them when the script prompts.
+> Default values will be added once FCG is generally available.
+
+> [!IMPORTANT]
+> Helm won't install FCG over objects that belong to another Helm release. If you installed any of
+> these charts as their own releases, rather than through `falcon-platform`, deal with them first:
+>
+> | Standalone release          | Objects shared with FCG                                                                                                                   | What to do                                 |
+> |:----------------------------|:------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
+> | `falcon-sensor` (node mode) | DaemonSet `falcon-sensor` and ConfigMap `falcon-sensor-config`, if it's in the FCG namespace                                              | Uninstall it. FCG runs the node sensor.    |
+> | `falcon-kac`                | ValidatingWebhookConfiguration `validating.falcon-kac.crowdstrike.com` (cluster-wide), and Service `webhook` if it's in the FCG namespace | Uninstall it. FCG runs admission control.  |
+> | `falcon-image-analyzer`     | Service `iar-agent-service`, if it's in the FCG namespace                                                                                 | Uninstall it. FCG runs the image analyzer. |
+>
+> Uninstall these even when nothing is shared, because a second node sensor, admission webhook, or
+> image analyzer would run alongside FCG's.
+>
+> To keep each node's agent ID (AID), so hosts keep their identity in the Falcon console, skip the
+> `falcon-sensor` cleanup when you uninstall it. The cleanup DaemonSet removes the sensor from every
+> node, including its AID:
+>
+> ```bash
+> helm uninstall <falcon-sensor-release> -n <namespace> --no-hooks
+> ```
+>
+> FCG's node sensor then reuses the AID stored on each node. If you let the cleanup run instead,
+> wait until its `*-node-cleanup` pods are gone before you install FCG.
+>
+> Upgrading `falcon-platform` should not need this step: the FCG subchart replaces the old subcharts'
+> objects in the same release. Namespaces labeled `falcon-kac.crowdstrike.com/admission-review=disabled`
+> stay excluded from admission control.
+
+See `scripts/migration/README.md` for full documentation.
+
+Key differences from non-fcg charts:
+
+| Behavior                                       | falcon-sensor + falcon-kac + falcon-image-analyzer | falcon-clusterguard                                            |
+|:-----------------------------------------------|:---------------------------------------------------|:---------------------------------------------------------------|
+| Container images                               | Separate per chart                                 | Single unified image                                           |
+| Node sensor                                    | `falcon-sensor` chart                              | `nodeSensor.*` values                                          |
+| KAC                                            | `falcon-kac` chart                                 | `clusterguardController.*` values                              |
+| `admissionControl.enabled` default             | `true`                                             | **`false`**                                                    |
+| Image Analyzer                                 | `falcon-image-analyzer` chart                      | `imageAnalyzer.*` values                                       |
+| Container sidecar sensor                       | Supported (`container.enabled=true`)               | Not supported — use `falcon-sensor`                            |
+| gRPC metadata service                          | Not available                                      | Built-in (always enabled)                                      |
+| Controller Deployment name                     | `falcon-kac` (`<nameOverride>`)                    | `falcon-clusterguard-controller` (`<nameOverride>-controller`) |
+| Controller pod `app` label                     | `falcon-kac`                                       | `falcon-clusterguard`                                          |
+| Controller `app.kubernetes.io/component` label | `kac`                                              | `clusterguard`                                                 |
 
 ## Kubernetes Cluster Compatibility
 
@@ -1100,6 +1173,76 @@ Common causes:
 - Pod rejected by Pod Security Admission: IAR runs as root, so the namespace needs the `privileged` (or at least `baseline`) enforcement label.
 - Authentication errors in the logs: verify the API client credentials and `imageAnalyzer.crowdstrikeConfig.agentRegion`.
 - DaemonSet pods stuck in `ContainerCreating` with a `hostPath type check failed` event: the runtime socket is not at the expected path. Check `crowdstrikeConfig.agentRuntime`, or set `crowdstrikeConfig.agentRuntimeSocket` to the socket on your nodes.
+
+### Upgrade Errors
+
+#### `spec.selector: Invalid value: ... field is immutable`
+
+```text
+Error: UPGRADE FAILED: ... DaemonSet.apps "falcon-sensor" is invalid: spec.selector: Invalid value: {...}: field is immutable
+```
+
+The release already has a DaemonSet with the same name but different selector labels. Kubernetes
+doesn't allow a workload's selector to change after it is created. FCG uses the same node sensor
+selector labels as the `falcon-sensor` chart, so when a `falcon-platform` release already has a
+`falcon-sensor` node DaemonSet with the same name, the upgrade updates it in place. You can still see
+this error if:
+
+- The old DaemonSet was created by a pre-release FCG build, which used different selector labels.
+- Your old `falcon-sensor` values set `nameOverride`, and your FCG values set a different one (or none).
+
+`--force-replace`, `--server-side --force-conflicts`, and `--take-ownership` don't fix this error.
+They change how Helm writes the object, but the API server still rejects the new selector. Delete the
+DaemonSet, then run the upgrade again:
+
+```bash
+kubectl delete daemonset falcon-sensor -n falcon-system
+helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
+```
+
+Nodes aren't protected between the delete and the new pods starting, so run the upgrade right away.
+Each node keeps its agent ID (AID), because the sensor stores it on the node and the cleanup
+DaemonSet only runs on `helm uninstall`. Don't delete with `--cascade=orphan`: the new DaemonSet
+doesn't adopt the old pods, so each node would run two node sensors.
+
+#### `exists and cannot be imported into the current release`
+
+```text
+Error: UPGRADE FAILED: Unable to continue with update: Secret "falcon-cg-controller-tls" in namespace "falcon-system" exists and cannot be imported into the current release: invalid ownership metadata
+```
+
+Helm won't create an object that already exists unless the object belongs to the same release.
+Common causes:
+
+- **A standalone `falcon-sensor`, `falcon-kac`, or `falcon-image-analyzer` release owns the object.**
+  Uninstall it first. See [Migrating from falcon-sensor and falcon-kac](#migrating-from-falcon-sensor-and-falcon-kac).
+- **You set `certManager.enabled=false` after using cert-manager.** cert-manager created the
+  certificate Secrets, so Helm doesn't own them. Delete the `Certificate` objects first, so
+  cert-manager doesn't recreate the Secrets, then delete the Secrets and upgrade. Helm generates new
+  certificates, and the clusterguard controller restarts to pick them up:
+
+  ```bash
+  NS=falcon-system
+  kubectl delete certificate -n $NS -l app.kubernetes.io/instance=<release>
+  kubectl delete secret -n $NS falcon-cg-controller-tls falcon-api-tls falcon-node-sensor-tls falcon-grpc-ca falcon-clusterguard-iar-tls
+  helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
+  ```
+
+  Turning cert-manager on doesn't need these steps. Helm removes the Secrets it generated, and
+  cert-manager issues new ones. Pods that start before cert-manager has issued their certificates
+  wait in `ContainerCreating` until it does.
+
+#### `Apply failed with N conflicts: conflict with "<manager>"`
+
+Helm 4 upgrades with server-side apply. This error means a field Helm sets was last changed by
+another tool, for example `kubectl edit`, `kubectl set image`, or `kubectl scale`. To let Helm take
+the fields back, add `--force-conflicts`:
+
+```bash
+helm upgrade <release> <chart> -n <release-namespace> -f <values-file> --server-side=true --force-conflicts
+```
+
+To keep a manual change, set it in your values file instead, so the next upgrade doesn't revert it.
 
 ## Chart Layout
 

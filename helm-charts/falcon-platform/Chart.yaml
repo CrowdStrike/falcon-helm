@@ -34,6 +34,10 @@ icon: https://raw.githubusercontent.com/CrowdStrike/falcon-helm/main/images/crow
 kubeVersion: ">1.22.0-0"
 
 dependencies:
+  - name: falcon-clusterguard
+    version: 0.1.0
+    repository: file://../falcon-clusterguard
+    condition: falcon-clusterguard.enabled
   - name: falcon-sensor
     version: 1.37.0
     repository: file://../falcon-sensor

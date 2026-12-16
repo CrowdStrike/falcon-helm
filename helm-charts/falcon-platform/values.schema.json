@@ -113,6 +113,21 @@
               }
             }
           }
+        },
+        "helmChart": {
+          "type": "string",
+          "description": "Passed to subcharts so HELM_CHART env reflects the umbrella chart identity. Update when the chart version changes."
+        }
+      }
+    },
+    "falcon-clusterguard": {
+      "type": "object",
+      "description": "Falcon Cluster Guard configuration",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable Falcon Cluster Guard deployment",
+          "default": false
         }
       }
     },

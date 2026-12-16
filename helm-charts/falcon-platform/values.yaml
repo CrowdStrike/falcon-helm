@@ -9,6 +9,8 @@ createComponentNamespaces: false
 
 # Global configuration shared across all Falcon components
 global:
+  # Must be updated for every falcon-platform chart version.
+  helmChart: "falcon-platform-1.5.1"
   # Falcon Customer ID (CID) - required for all components if not using falconSecret
   falcon:
     cid:
@@ -75,6 +77,16 @@ global:
 
 # Enable/disable individual components
 # Set enabled: true to deploy, enabled: false to skip
+
+# Falcon Cluster Guard - Runtime node protection, admission control, and image assessment
+# Override specific values for falcon-clusterguard
+# Replaces falcon-sensor node mode, falcon-kac, and falcon-image-analyzer. Do not enable it together with them.
+falcon-clusterguard:
+  enabled: false
+  namespaceOverride: falcon-system
+  # Provisioning token (optional; shared CSI config comes from global.secretsStore above):
+  # secretsStore:
+  #   provisioningTokenSecretName: "falcon-provisioning-token"
 
 # Falcon Sensor - Runtime node protection
 # Override specific values for falcon-sensor

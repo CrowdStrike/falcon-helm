@@ -8,6 +8,50 @@ container registry accessible to your Kubernetes deployment.
 ## Enabled Components
 
 {{- $anyEnabled := false }}
+{{- if (index .Values "falcon-clusterguard").enabled }}
+{{- $anyEnabled = true }}
+{{- $fcg := index .Values "falcon-clusterguard" }}
+
+✓ Falcon Cluster Guard
+  - Namespace: {{ $fcg.namespaceOverride | default .Release.Namespace }}
+  - Image: {{ $fcg.image.repository }}:{{ $fcg.image.tag | default "latest" }}
+  - Cluster name: {{ $fcg.clusterName | default "(auto-discovered)" }}
+
+  {{- if $fcg.nodeSensor.enabled }}
+
+  ✓ Node Sensor (DaemonSet)
+    - Replaces: falcon-sensor node mode
+  {{- end }}
+
+  {{- if eq (include "falcon-platform.clusterGuardDisabled" .) "false" }}
+
+  ✓ Cluster Guard Controller (Deployment)
+    - Replaces: falcon-kac
+    - Cluster visibility: enabled
+    {{- if $fcg.clusterguardController.admissionControl.enabled }}
+    - Admission control webhook: enabled (failurePolicy: {{ ($fcg.clusterguardController.webhook).failurePolicy | default "Ignore" }})
+    {{- else }}
+    - Admission control webhook: disabled (set clusterguardController.admissionControl.enabled=true to enable)
+    {{- end }}
+  {{- end }}
+
+  {{- if $fcg.imageAnalyzer.enabled }}
+  {{- if eq (toString $fcg.imageAnalyzer.mode) "daemonset" }}
+
+  ✓ Image Analyzer (DaemonSet)
+    - Replaces: falcon-image-analyzer
+    - Mode: socket
+    - Runtime: {{ $fcg.imageAnalyzer.crowdstrikeConfig.agentRuntime }}
+  {{- else }}
+
+  ✓ Image Analyzer (Deployment)
+    - Replaces: falcon-image-analyzer
+    - Mode: watcher
+  {{- end }}
+  {{- end }}
+
+{{- end }}
+
 {{- if (index .Values "falcon-sensor").enabled }}
 {{- $anyEnabled = true }}
 {{- $sensorType := "" }}
@@ -68,10 +112,30 @@ The default image name to deploy the pod sensor is `falcon-sensor`.
 ## Component Status
 
 Check deployment status with:
-  kubectl get pods -l app.kubernetes.io/instance=falcon-platform -A
+  kubectl get pods -l app.kubernetes.io/instance={{ .Release.Name }} -A
 
 Monitor components:
-  kubectl logs -l app.kubernetes.io/instance=falcon-platform -n <component-namespace>
+  kubectl logs -l app.kubernetes.io/instance={{ .Release.Name }} -n <component-namespace>
+
+{{- if (index .Values "falcon-clusterguard").enabled }}
+{{- $fcg := index .Values "falcon-clusterguard" }}
+{{- $ns := $fcg.namespaceOverride | default .Release.Namespace }}
+
+## Falcon Cluster Guard Status
+
+  {{- if $fcg.nodeSensor.enabled }}
+  Node sensor DaemonSet:
+    kubectl rollout status daemonset/{{ ($fcg.nodeSensor.daemonset).name | default "falcon-sensor" }} -n {{ $ns }}
+  {{- end }}
+  {{- if eq (include "falcon-platform.clusterGuardDisabled" .) "false" }}
+  Cluster Guard Controller Deployment:
+    kubectl rollout status deployment/{{ printf "%s-controller" ($fcg.nameOverride | default "falcon-clusterguard" | trunc 52 | trimSuffix "-") }} -n {{ $ns }}
+  {{- end }}
+  {{- if $fcg.imageAnalyzer.enabled }}
+  Image Analyzer pods:
+    kubectl get pods -l app=falcon-image-analyzer -n {{ $ns }}
+  {{- end }}
+{{- end }}
 
 ## Troubleshooting
 

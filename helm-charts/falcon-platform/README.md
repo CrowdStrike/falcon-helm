@@ -570,7 +570,7 @@ The Falcon Platform supports sourcing credentials from external secret stores vi
 For Azure Key Vault, the vault name, tenant ID, and optional workload identity client ID can be configured once under `global.secretsStore` and shared across all components. Per-component values override globals when both are set.
 
 > [!NOTE]
-> When the Secrets Store CSI Driver is enabled for `falcon-sensor` or `falcon-kac`, it is mutually exclusive with `falcon.cid`/`global.falcon.cid` and `falconSecret`. For `falcon-image-analyzer`, it is mutually exclusive with `crowdstrikeConfig.clientID`/`clientSecret` and `existingSecret`, but CID can still be supplied via `crowdstrikeConfig.cid` or `global.falcon.cid` alongside the secrets store — if either is set, `falcon-cid` is not fetched from the secrets store.
+> `falcon-clusterguard` uses one `secretsStore` block for the node sensor, clusterguard controller, and image analyzer. When it is enabled, it is mutually exclusive with `falcon.cid`/`global.falcon.cid` and `falconSecret`, so every FCG component (including the image analyzer) reads the CID from `falcon-cid`. The image analyzer also cannot be combined with `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret`. In general, the FCG image analyzer's client ID, client secret, and CID must all come from one source: Helm values, the `falconSecret`/`global.falconSecret` secret (keys `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, `AGENT_CID`), or the secrets store.
 
 #### Prerequisites (all components)
 
@@ -586,15 +586,17 @@ For Azure Key Vault, the vault name, tenant ID, and optional workload identity c
 
 **Azure Key Vault** (fixed secret names):
 
-| Component              | Secret name (Azure)             | Env var mapped                      |
-|:-----------------------|:--------------------------------|:------------------------------------|
-| falcon-sensor          | `falcon-cid`                    | `FALCONCTL_OPT_CID`                 |
+| Component              | Secret name (Azure)                                  | Env var mapped                      |
+|:-----------------------|:-----------------------------------------------------|:------------------------------------|
+| falcon-sensor          | `falcon-cid`                                         | `FALCONCTL_OPT_CID`                 |
 | falcon-sensor          | `falcon-provisioning-token` (optional, configurable) | `FALCONCTL_OPT_PROVISIONING_TOKEN`  |
-| falcon-kac             | `falcon-cid`                    | `FALCONCTL_OPT_CID`                 |
-| falcon-kac             | `falcon-provisioning-token` (optional, configurable) | `FALCONCTL_OPT_PROVISIONING_TOKEN`  |
-| falcon-image-analyzer  | `falcon-client-id`              | `AGENT_CLIENT_ID`                   |
-| falcon-image-analyzer  | `falcon-client-secret`          | `AGENT_CLIENT_SECRET`               |
-| falcon-image-analyzer  | `falcon-cid` (only if `crowdstrikeConfig.cid` / `global.falcon.cid` not set) | `AGENT_CID` |
+| falcon-clusterguard (node sensor, cg-controller) | `falcon-cid`                                          | `FALCONCTL_OPT_CID`                |
+| falcon-clusterguard (node sensor, cg-controller) | `secretsStore.provisioningTokenSecretName` (optional) | `FALCONCTL_OPT_PROVISIONING_TOKEN` |
+| falcon-clusterguard (image analyzer)             | `falcon-client-id`     | `AGENT_CLIENT_ID`             |
+| falcon-clusterguard (image analyzer)             | `falcon-client-secret` | `AGENT_CLIENT_SECRET`         |
+| falcon-clusterguard (image analyzer)             | `falcon-cid`           | `AGENT_CID`                   |
+
+`falcon-clusterguard` creates two SecretProviderClasses in its namespace, `<release-fullname>-csi` for the node sensor and clusterguard controller and `<release-fullname>-iar-csi` for the Image Analyzer, so the Image Analyzer's API client credentials are never mounted by the node sensor. If `global.secretsStore.secretName` is set, FCG uses it for the node sensor/controller secret and `<secretName>-iar` for the Image Analyzer secret.
 
 #### Example configuration
 
@@ -619,27 +621,32 @@ falcon-sensor:
   serviceAccount:
     annotations:
       azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-  node:
-    daemonset:
-      labels:
-        azure.workload.identity/use: "true"
+  container:
+    podLabels:
+      azure.workload.identity/use: "true"
 
-falcon-kac:
-  serviceAccount:
-    annotations:
-      azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-  labels:
-    azure.workload.identity/use: "true"
-
-falcon-image-analyzer:
-  serviceAccount:
-    annotations:
-      azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-  podLabels:
-    azure.workload.identity/use: "true"
+falcon-clusterguard:
+  nodeSensor:
+    serviceAccount:
+      annotations:
+        azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    podLabels:
+      azure.workload.identity/use: "true"
+  clusterguardController:
+    serviceAccount:
+      annotations:
+        azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    podLabels:
+      azure.workload.identity/use: "true"
+  imageAnalyzer:          # only when the FCG Image Analyzer is enabled
+    serviceAccount:
+      annotations:
+        azure.workload.identity/client-id: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    podLabels:
+      azure.workload.identity/use: "true"
 ```
 
-To use a custom provisioning token secret name for `falcon-sensor` or `falcon-kac`, set `secretsStore.provisioningTokenSecretName`.
+To use a custom provisioning token secret name for `falcon-sensor` or `falcon-clusterguard`, set `secretsStore.provisioningTokenSecretName` in that component's section.
 
 Each component can still override `vaultName`, `tenantID`, or `clientID` individually if needed — per-component values take precedence over globals.
 

@@ -120,17 +120,6 @@
         }
       }
     },
-    "falcon-clusterguard": {
-      "type": "object",
-      "description": "Falcon Cluster Guard configuration",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "Enable Falcon Cluster Guard deployment",
-          "default": false
-        }
-      }
-    },
     "falcon-sensor": {
       "type": "object",
       "description": "Falcon Sensor configuration",
@@ -142,13 +131,13 @@
         }
       }
     },
-    "falcon-kac": {
-      "type": "object", 
-      "description": "Falcon Kubernetes Admission Controller configuration",
+    "falcon-clusterguard": {
+      "type": "object",
+      "description": "Falcon Cluster Guard configuration",
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Enable Falcon KAC deployment", 
+          "description": "Enable Falcon Cluster Guard deployment",
           "default": true
         }
       }

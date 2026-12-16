@@ -164,10 +164,12 @@ Create the name of the config map if GKE Autopilot is used.
 WorkloadAllowlists require an exact match for naming.
 */}}
 {{- define "falcon-sensor.configMapName" -}}
-{{- if and .Values.node.gke.autopilot -}}
+{{- if and .Values.node.enabled .Values.node.gke.autopilot -}}
 {{- printf "falcon-node-sensor-config" -}}
-{{- else -}}
-{{- printf "%s-config" (include "falcon-sensor.fullname" .) -}}
+{{- else if .Values.node.enabled -}}
+{{- printf "%s-node-config" (include "falcon-sensor.fullname" .) -}}
+{{- else if .Values.container.enabled -}}
+{{- printf "%s-container-config" (include "falcon-sensor.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 
@@ -291,6 +293,17 @@ Validate one of falcon.cid, falconSecret, or secretsStore is configured
 
 {{- if and ($hasCid) ($secretEnabled) -}}
 {{- fail "Cannot use both falcon.cid and falconSecret" }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate node mode is not enabled. Node mode is no longer supported starting with chart version 2.0.0:
+the falcon-clusterguard chart replaces the node DaemonSet, and this chart only deploys the Falcon
+Container sensor.
+*/}}
+{{- define "falcon-sensor.validateNodeModeDeprecated" -}}
+{{- if .Values.node.enabled -}}
+{{- fail "node.enabled=true is no longer supported starting with falcon-sensor chart version 2.0.0. The falcon-clusterguard chart replaces the node DaemonSet. Install falcon-clusterguard for node protection, or set node.enabled=false and container.enabled=true to deploy the Falcon Container sensor." }}
 {{- end -}}
 {{- end -}}
 

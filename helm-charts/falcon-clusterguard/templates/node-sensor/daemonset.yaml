@@ -1,4 +1,4 @@
-{{- if and .Values.nodeSensor.enabled (not .Values.nodeSensor.cleanupOnly) }}
+{{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
 {{- $imagePullSecretName := include "falcon-clusterguard.imagePullSecret" . -}}
 {{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . -}}
 apiVersion: apps/v1

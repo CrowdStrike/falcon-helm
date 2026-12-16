@@ -1,5 +1,5 @@
 {{- $clusterGuard := eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false" -}}
-{{- if and .Values.testing.enabled (or $clusterGuard .Values.imageAnalyzer.enabled) -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (or $clusterGuard (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true")) -}}
 {{- $certManager := .Values.certManager.enabled -}}
 {{- $iarTLS := printf "%s-tls" (include "falcon-clusterguard.iarName" .) -}}
 apiVersion: v1
@@ -51,7 +51,7 @@ spec:
             check_certificate "${CERT}"
           done
           {{- end }}
-          {{- if .Values.imageAnalyzer.enabled }}
+          {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
           check_certificate "{{ $iarTLS }}"
           {{- end }}
           {{- end }}
@@ -74,7 +74,7 @@ spec:
           check_secret_keys falcon-node-sensor-tls tls.crt tls.key
           {{- end }}
           {{- end }}
-          {{- if .Values.imageAnalyzer.enabled }}
+          {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
           check_secret_keys "{{ $iarTLS }}" tls.crt tls.key{{ if not $certManager }} ca.crt{{ end }}
           {{- end }}
 

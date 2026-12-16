@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled (include "falcon-clusterguard.csiEnabled" . | eq "true") -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.csiEnabled" . | eq "true") -}}
 {{- $ns := include "falcon-clusterguard.namespace" . -}}
 apiVersion: v1
 kind: Pod
@@ -110,7 +110,7 @@ spec:
         SPC="{{ include "falcon-clusterguard.fullname" . }}-csi"
         SECRET="{{ include "falcon-clusterguard.csiSecretName" . }}"
         check_spc "${SPC}" "${SECRET}"
-        {{- if and .Values.nodeSensor.enabled (not .Values.nodeSensor.cleanupOnly) }}
+        {{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
         check_workload daemonset {{ include "falcon-clusterguard.nodeDaemonsetName" . }} "${SPC}" falcon-node-sensor FALCONCTL_OPT_CID "${SECRET}"
         {{- end }}
         {{- if (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") }}
@@ -118,7 +118,7 @@ spec:
         {{- end }}
         check_secret "${SECRET}" FALCONCTL_OPT_CID{{ if .Values.secretsStore.provisioningTokenSecretName }} FALCONCTL_OPT_PROVISIONING_TOKEN{{ end }}
 
-        {{- if .Values.imageAnalyzer.enabled }}
+        {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 
         # Image Analyzer
         IAR_SPC="{{ include "falcon-clusterguard.iarName" . }}-csi"

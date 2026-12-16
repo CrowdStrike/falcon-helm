@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled .Values.nodeSensor.enabled -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") -}}
 {{- $fullname := include "falcon-clusterguard.fullname" . -}}
 apiVersion: v1
 kind: Pod
@@ -22,13 +22,6 @@ spec:
         - |
           {{- include "falcon-clusterguard.testShellFunctions" . | nindent 10 }}
 
-          {{- if .Values.nodeSensor.cleanupOnly }}
-
-          echo "--- Checking cleanup-only mode ---"
-          check_absent daemonset "{{ include "falcon-clusterguard.nodeDaemonsetName" . }}"
-          check_rollout daemonset "{{ $fullname }}-node-cleanup"
-          check_pods_running "node cleanup" "app.kubernetes.io/name={{ include "falcon-clusterguard.name" . }}-node-cleanup,app.kubernetes.io/instance={{ .Release.Name }}"
-          {{- else }}
           DS_NAME="{{ include "falcon-clusterguard.nodeDaemonsetName" . }}"
 
           echo "--- Checking DaemonSet ---"
@@ -68,7 +61,6 @@ spec:
           check_pods "gRPC CA volume items" "{.spec.volumes[?(@.name==\"falcon-api-ca\")].secret.items[*].key}" "ca.crt"
           {{- else }}
           check_pods "gRPC CA volume" "{.spec.volumes[?(@.name==\"falcon-api-ca\")].secret.secretName}" "falcon-api-ca"
-          {{- end }}
           {{- end }}
           {{- end }}
 

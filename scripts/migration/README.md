@@ -443,6 +443,11 @@ falcon-clusterguard:
    is enabled, the image analyzer reads its client ID and secret from there, so
    `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
 3. **Review the warnings** — each one names a key that was dropped or needs manual review.
+4. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
+   drops `falcon-sensor.node.hooks` and `falcon-sensor.node.cleanupOnly`, and never sets `cleanupOnly` in the
+   migrated values. To remove FCG from the cluster permanently, uninstall FCG, then install a separate release with
+   `falcon-clusterguard.cleanupOnly=true`. The script prints these commands as the last next step. See
+   [Uninstall Helm Chart](../../helm-charts/falcon-clusterguard/README.md#uninstall-helm-chart).
 
 ## Example
 

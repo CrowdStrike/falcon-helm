@@ -1,4 +1,4 @@
- {{- if and .Values.nodeSensor.enabled (include "falcon-clusterguard.openshiftEnabled" . | eq "true") (include "falcon-clusterguard.openshiftNodeCreateSCC" . | eq "true") }}
+{{- if and (or .Values.cleanupOnly (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true")) (include "falcon-clusterguard.openshiftEnabled" . | eq "true") (include "falcon-clusterguard.openshiftNodeCreateSCC" . | eq "true") }}
 {{- /* NOTE: Helm on an OpenShift cluster is NOT THE RECOMMENDED configuration. The official Red Hat
        certified operator (https://catalog.redhat.com/en/software/container-stacks/detail/62f2d38f76d039249424703d)
        is the recommended installation method for OpenShift clusters. */}}
@@ -37,8 +37,11 @@ seccompProfiles:
 supplementalGroups:
   type: RunAsAny
 users:
+  {{- if not .Values.cleanupOnly }}
   - system:serviceaccount:{{ include "falcon-clusterguard.namespace" . }}:{{ include "falcon-clusterguard.nodeServiceAccountName" . }}
+  {{- else }}
   - system:serviceaccount:{{ include "falcon-clusterguard.namespace" . }}:{{ include "falcon-clusterguard.cleanupServiceAccountName" . }}
+  {{- end }}
 groups: []
 volumes:
   - configMap

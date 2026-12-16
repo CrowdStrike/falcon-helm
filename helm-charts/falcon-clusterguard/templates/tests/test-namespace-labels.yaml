@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled .Values.testing.labelNamespace -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") .Values.testing.labelNamespace -}}
 apiVersion: v1
 kind: Pod
 metadata:

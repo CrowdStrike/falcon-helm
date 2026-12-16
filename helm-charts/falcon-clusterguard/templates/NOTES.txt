@@ -1,3 +1,32 @@
+{{- if .Values.cleanupOnly }}
+{{- $ns := include "falcon-clusterguard.namespace" . }}
+{{- $ds := printf "%s-node-cleanup" (include "falcon-clusterguard.fullname" .) }}
+Falcon Cluster Guard node cleanup has been installed (cleanupOnly=true).
+
+Release:   {{ .Release.Name }}
+Namespace: {{ $ns }}
+
+The node cleanup DaemonSet removes /opt/CrowdStrike from every node. No other FCG workload is deployed.
+
+1. Wait for the cleanup to complete on every node. The command fails if a node does not complete it:
+
+    kubectl rollout status daemonset/{{ $ds }} -n {{ $ns }} --timeout=10m
+
+   If the command times out, list the cleanup pods that are not ready and read the log of the failed node:
+
+    kubectl get pods -n {{ $ns }} -l app.kubernetes.io/name={{ include "falcon-clusterguard.name" . }}-node-cleanup,app.kubernetes.io/instance={{ .Release.Name }} -o wide
+    kubectl logs -n {{ $ns }} <pod> -c cleanup-opt-crowdstrike
+
+2. Optionally, confirm that /opt/CrowdStrike is gone from a node:
+
+    kubectl debug node/<node> -n {{ $ns }} --image=busybox --profile=general -q --attach=true -- \
+      /bin/sh -c 'if test -d /host/opt/CrowdStrike; then echo "still present"; else echo "removed"; fi'
+
+3. After the cleanup completes on every node, uninstall this release:
+
+    helm uninstall {{ .Release.Name }} -n {{ $ns }}
+
+{{- else }}
 Falcon Cluster Guard has been installed.
 
 Release:   {{ .Release.Name }}
@@ -14,9 +43,7 @@ Falcon CID: Helm values (falcon.cid)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 WORKLOADS
-{{- if and .Values.nodeSensor.enabled .Values.nodeSensor.cleanupOnly }}
-  Node Sensor: cleanup only (nodeSensor.cleanupOnly=true). The sensor DaemonSet is not deployed.
-{{- else if .Values.nodeSensor.enabled }}
+{{- if .Values.nodeSensor.enabled }}
   Node Sensor DaemonSet:
     kubectl rollout status daemonset/{{ include "falcon-clusterguard.nodeDaemonsetName" . }} \
       -n {{ include "falcon-clusterguard.namespace" . }}
@@ -36,7 +63,7 @@ WORKLOADS
 
   Cluster Guard Controller: disabled (clusterguardController.disableClusterGuardController is set)
 {{- end }}
-{{- if .Values.imageAnalyzer.enabled }}
+{{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 {{- $iarKind := ternary "DaemonSet" "Deployment" (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true") }}
 
   Image Analyzer {{ $iarKind }}:
@@ -76,7 +103,7 @@ FALCON CLUSTER GUARD CONTROLLER CONFIGURATION
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 {{- end }}
-{{- if .Values.imageAnalyzer.enabled }}
+{{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 
 FALCON IMAGE ANALYZER CONFIGURATION
   {{- if include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true" }}
@@ -124,3 +151,4 @@ HELM TESTS
 
 For support, visit https://crowdstrike.com or open an issue at
 https://github.com/CrowdStrike/falcon-helm
+{{- end }}

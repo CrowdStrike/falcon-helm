@@ -1,4 +1,4 @@
-{{- if and .Values.testing.enabled (include "falcon-clusterguard.openshiftEnabled" . | eq "true") -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.openshiftEnabled" . | eq "true") -}}
 {{- $ns := include "falcon-clusterguard.namespace" . -}}
 apiVersion: v1
 kind: Pod
@@ -39,7 +39,7 @@ spec:
             check_pods "openshift.io/scc annotation" "{.metadata.annotations.openshift\.io/scc}" "$3"
           }
 
-          {{- if and .Values.nodeSensor.enabled (not .Values.nodeSensor.cleanupOnly) }}
+          {{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
 
           echo "--- Node sensor ---"
           {{- if include "falcon-clusterguard.openshiftNodeCreateSCC" . | eq "true" }}
@@ -61,7 +61,7 @@ spec:
             "{{ include "falcon-clusterguard.cgControllerSccName" . }}"
           {{- end }}
 
-          {{- if .Values.imageAnalyzer.enabled }}
+          {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 
           echo "--- Image analyzer ---"
           {{- if include "falcon-clusterguard.openshiftIARCreateSCC" . | eq "true" }}

@@ -715,6 +715,19 @@
                 }
             ]
         },
+        "testing": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "labelNamespace": {
+                    "type": "boolean",
+                    "default": false
+                }
+            }
+        },
         "nameOverride": {
             "type": ["null", "string"]
         },

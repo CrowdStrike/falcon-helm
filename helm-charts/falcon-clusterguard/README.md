@@ -524,6 +524,8 @@ kubectl label --overwrite ns falcon-system \
   pod-security.kubernetes.io/warn=privileged
 ```
 
+In automated testing environments, set `testing.labelNamespace: true` to apply these labels automatically via a pre-install Job. This requires outbound access to `docker.io` and is not suitable for air-gapped or registry-restricted environments.
+
 ### Node Configuration
 
 The following table lists the configurable parameters for the FCG node sensor DaemonSet.
@@ -1017,6 +1019,7 @@ Templates are grouped by component under `templates/`:
 | `templates/node-sensor`           | Node sensor DaemonSet, ConfigMap, RBAC, SCC, PriorityClass, and post-delete cleanup                          |
 | `templates/cg-controller/`  | Cluster Guard controller Deployment, webhook configuration, ConfigMap, RBAC, SCC, Services, and certificates |
 | `templates/image-analyzer/` | Image Analyzer Deployment or DaemonSet and supporting resources, plus `_helpers.tpl` and `_pod.tpl`          |
+| `templates/tests/`          | `helm test` hooks                                                                                            |
 
 Shared helpers live in `templates/_helpers.tpl`. Templates that compute a checksum of another
 template must use its full path under `templates/`, for example

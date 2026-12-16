@@ -113,6 +113,14 @@ FALCON IMAGE ANALYZER CONFIGURATION
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 {{- end }}
+{{- if .Values.testing.enabled }}
+
+HELM TESTS
+  Run the test suite:
+    helm test {{ .Release.Name }} -n {{ include "falcon-clusterguard.namespace" . }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+{{- end }}
 
 For support, visit https://crowdstrike.com or open an issue at
 https://github.com/CrowdStrike/falcon-helm

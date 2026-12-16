@@ -505,6 +505,12 @@ imageAnalyzer:
     HTTPS_PROXY: ""
     NO_PROXY: ""
 
+# Deploys the test suite during install for testing purposes.
+testing:
+  enabled: false
+  # Set to true to apply privileged PSS labels to the install namespace as a pre-install hook.
+  labelNamespace: false
+
 # Override various naming aspects of this chart
 # Only edit these if you know what you're doing
 nameOverride: ""

@@ -708,3 +708,15 @@ top-level chart identity rather than this subchart.
 {{- include "falcon-clusterguard.chart" . -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Labels for test pods/resources
+*/}}
+{{- define "falcon-clusterguard.testLabels" -}}
+helm.sh/chart: {{ include "falcon-clusterguard.chart" . }}
+app.kubernetes.io/component: test
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+{{- end -}}

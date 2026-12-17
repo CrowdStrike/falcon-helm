@@ -55,6 +55,7 @@ built around a single container image.
   - [Image Analyzer Options](#image-analyzer-options)
 - [OpenShift Compatibility](#openshift-compatibility)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
+  - [Objects Left After Uninstall](#objects-left-after-uninstall)
   - [Remove FCG Permanently](#remove-fcg-permanently)
 - [Troubleshooting](#troubleshooting)
   - [Node Sensor Cleanup Does Not Complete](#node-sensor-cleanup-does-not-complete)
@@ -1204,6 +1205,24 @@ helm uninstall falcon-clusterguard -n falcon-system
 `helm uninstall` removes the FCG workloads. It does not remove `/opt/CrowdStrike` from the nodes, so a later
 reinstall or upgrade reuses each node's agent ID (AID).
 
+### Objects Left After Uninstall
+
+The clusterguard controller creates these objects in the FCG namespace while it runs. Helm doesn't manage them, so
+`helm uninstall` leaves them in place:
+
+| Object                       | Contents                                                                                                                                 |
+|:-----------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------|
+| ConfigMap `falcon-kac-aid`   | The controller's agent ID (AID)                                                                                                          |
+| ConfigMap `falcon-kac-pol`   | The cached admission control policy                                                                                                      |
+| ConfigMap `falcon-kac-state` | Controller state                                                                                                                         |
+| ConfigMap `falcon-kac-meta`  | Cluster metadata. When `clusterName` is set, the chart creates it and `helm uninstall` removes it. Otherwise the controller creates it. |
+| Lease `falcon-kac-lock`      | Leader election lock                                                                                                                     |
+
+When you reinstall FCG into the same namespace, the controller reuses these objects, so it keeps its AID. Only
+`falcon-kac-meta` can block a reinstall or upgrade; see
+[`exists and cannot be imported into the current release`](#exists-and-cannot-be-imported-into-the-current-release).
+To remove FCG permanently, delete the namespace, as shown in [Remove FCG Permanently](#remove-fcg-permanently).
+
 ### Remove FCG Permanently
 
 To remove FCG from the cluster permanently, remove `/opt/CrowdStrike` from every node after the uninstall. Install a
@@ -1389,6 +1408,37 @@ Common causes:
   Turning cert-manager on doesn't need these steps. Helm removes the Secrets it generated, and
   cert-manager issues new ones. Pods that start before cert-manager has issued their certificates
   wait in `ContainerCreating` until it does.
+- **You reinstall without cert-manager after uninstalling a release that used it.** `helm uninstall`
+  deletes the `Certificate` objects, but cert-manager keeps the Secrets it issued, and the next
+  install fails on them:
+
+  ```text
+  Error: INSTALLATION FAILED: unable to continue with install: Secret "falcon-cg-controller-tls" in namespace "falcon-system" exists and cannot be imported into the current release: invalid ownership metadata
+  ```
+
+  Delete the Secrets, then install again:
+
+  ```bash
+  kubectl delete secret -n falcon-system --ignore-not-found \
+    falcon-cg-controller-tls falcon-api-tls falcon-node-sensor-tls falcon-grpc-ca falcon-clusterguard-iar-tls
+  ```
+
+- **ConfigMap `falcon-kac-meta` is left from an earlier controller.** You set `clusterName` on an
+  install or upgrade, and the namespace already has a `falcon-kac-meta` ConfigMap that the
+  clusterguard controller or a standalone `falcon-kac` created (see
+  [Objects Left After Uninstall](#objects-left-after-uninstall)). The chart creates this ConfigMap
+  when `clusterName` is set, so Helm can't import the existing one:
+
+  ```text
+  Error: INSTALLATION FAILED: unable to continue with install: ConfigMap "falcon-kac-meta" in namespace "falcon-system" exists and cannot be imported into the current release: invalid ownership metadata
+  ```
+
+  Delete the ConfigMap, then install or upgrade again. Keep the other `falcon-kac-*` ConfigMaps;
+  they hold the controller's agent ID (AID) and don't block an install.
+
+  ```bash
+  kubectl delete configmap falcon-kac-meta -n falcon-system
+  ```
 
 #### `Apply failed with N conflicts: conflict with "<manager>"`
 
@@ -1401,6 +1451,32 @@ helm upgrade <release> <chart> -n <release-namespace> -f <values-file> --server-
 ```
 
 To keep a manual change, set it in your values file instead, so the next upgrade doesn't revert it.
+
+##### AKS: conflict with `admissionsenforcer` on the webhook `namespaceSelector`
+
+On AKS, `helm upgrade` can fail on the admission webhook configuration:
+
+```text
+Error: UPGRADE FAILED: conflict occurred while applying object /validating.falcon-kac.crowdstrike.com admissionregistration.k8s.io/v1, Kind=ValidatingWebhookConfiguration: Apply failed with 2 conflicts: conflicts with "admissionsenforcer" using admissionregistration.k8s.io/v1:
+- .webhooks[name="validating.falcon-kac.crowdstrike.com"].namespaceSelector
+- .webhooks[name="workload.validating.falcon-kac.crowdstrike.com"].namespaceSelector
+```
+
+The [AKS admissions enforcer](https://learn.microsoft.com/en-us/azure/aks/faq#can-admission-controller-webhooks-affect-kube-system-and-internal-aks-namespaces)
+adds its own exclusions to the `namespaceSelector` of every admission webhook, to keep `kube-system`
+and the AKS system namespaces out of admission control. That makes it an owner of the
+`namespaceSelector` field, so Helm's server-side apply stops with a conflict. This happens only when
+the release was installed with Helm 4, which installs with server-side apply by default. Releases
+installed with Helm 3 upgrade without this error.
+
+Upgrade with `--force-conflicts` so Helm takes back the `namespaceSelector`:
+
+```bash
+helm upgrade <release> <chart> -n <release-namespace> -f <values-file> --server-side=true --force-conflicts
+```
+
+The enforcer adds its exclusions again after the upgrade, so later upgrades fail the same way. Add
+`--force-conflicts` to every `helm upgrade` on AKS.
 
 ## Chart Layout
 

@@ -1,7 +1,16 @@
 {
     "$schema": "http://json-schema.org/schema#",
     "type": "object",
+    "additionalProperties": false,
     "properties": {
+        "enabled": {
+            "type": "boolean",
+            "description": "Set by a parent chart, such as falcon-platform, to enable this chart as a subchart."
+        },
+        "namespaceOverride": {
+            "type": ["null", "string"],
+            "description": "Namespace to install into. Use only when installing this chart as a subchart."
+        },
         "cleanupOnly": {
             "type": "boolean",
             "default": false,
@@ -12,6 +21,7 @@
         },
         "image": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["repository"],
             "properties": {
                 "repository": {
@@ -105,6 +115,7 @@
         },
         "falconSecret": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {
                     "type": "boolean",
@@ -145,6 +156,7 @@
         },
         "certManager": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {
                     "type": "boolean",
@@ -176,6 +188,7 @@
         },
         "gke": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {
                     "type": "boolean",
@@ -210,6 +223,7 @@
         },
         "azure": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {
                     "type": "boolean",
@@ -224,10 +238,12 @@
         },
         "nodeSensor": {
             "type": "object",
+            "additionalProperties": false,
             "required": ["enabled"],
             "properties": {
                 "falcon": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "trace": {
                             "type": ["null", "string"],
@@ -247,6 +263,7 @@
                 },
                 "serviceAccount": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "name": {
                             "type": "string",
@@ -259,6 +276,7 @@
                 },
                 "daemonset": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "annotations": {
                             "type": "object"
@@ -351,9 +369,11 @@
                 },
                 "guardian": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "proxy": {
                             "type": "object",
+                            "additionalProperties": false,
                             "properties": {
                                 "enabled": {
                                     "type": "boolean",
@@ -408,9 +428,11 @@
         },
         "clusterguardController": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "falcon": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "trace": {
                             "type": ["null", "string"],
@@ -426,6 +448,7 @@
                 },
                 "admissionControl": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -435,6 +458,7 @@
                 },
                 "serviceAccount": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "name": {
                             "type": "string",
@@ -447,6 +471,7 @@
                 },
                 "resourceQuota": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "pods": {
                             "oneOf": [
@@ -500,6 +525,7 @@
                 },
                 "webhook": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "failurePolicy": {
                             "type": "string",
@@ -513,6 +539,7 @@
                 },
                 "resources": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "client": { "$ref": "#/$defs/resourceRequirements" },
                         "clientNoWebhook": { "$ref": "#/$defs/resourceRequirements" },
@@ -548,9 +575,11 @@
                 },
                 "visibility": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "resourceSnapshots": {
                             "type": "object",
+                            "additionalProperties": false,
                             "properties": {
                                 "enabled": {
                                     "type": "boolean",
@@ -564,6 +593,7 @@
                         },
                         "resourceWatcher": {
                             "type": "object",
+                            "additionalProperties": false,
                             "properties": {
                                 "enabled": {
                                     "type": "boolean",
@@ -573,6 +603,7 @@
                         },
                         "resourceConfigMap": {
                             "type": "object",
+                            "additionalProperties": false,
                             "properties": {
                                 "enabled": {
                                     "type": "boolean",
@@ -586,6 +617,7 @@
         },
         "imageAnalyzer": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {"type": "boolean", "default": false},
                 "mode": {
@@ -596,6 +628,7 @@
                 },
                 "serviceAccount": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "name": {"type": "string"},
                         "annotations": {
@@ -611,6 +644,7 @@
                 },
                 "crowdstrikeConfig": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "enableKlogs": {
                             "type": ["string", "boolean"],
@@ -652,6 +686,7 @@
                 },
                 "exclusions": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "namespace": {"type": "string"},
                         "registry": {"type": "string"},
@@ -685,12 +720,14 @@
                 "nodeSelector": {"type": "object", "default": {}},
                 "watcher": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "listPageSize": {"type": "integer", "minimum": 1}
                     }
                 },
                 "log": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "output": {"type": "integer", "enum": [1, 2]},
                         "verbosity": {"type": "string"}
@@ -698,6 +735,7 @@
                 },
                 "iarAgentService": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "httpPort": {"type": "integer", "minimum": 1, "maximum": 65535},
                         "autoCertificateUpdate": {"type": "boolean"},
@@ -707,6 +745,7 @@
                 },
                 "privateRegistries": {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "credentials": {"type": "string"},
                         "autoDiscoverCredentials": {"type": "boolean"}
@@ -717,6 +756,7 @@
                 "proxyConfig": {
                     "default": {},
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "HTTP_PROXY": {"type": ["null", "string"]},
                         "HTTPS_PROXY": {"type": ["null", "string"]},
@@ -767,6 +807,7 @@
         },
         "openshift": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "enabled": {
                     "type": "boolean",
@@ -780,6 +821,9 @@
                     "type": "string"
                 },
                 "cgControllerSCCName": {
+                    "type": "string"
+                },
+                "iarSCCName": {
                     "type": "string"
                 }
             }
@@ -874,15 +918,15 @@
                 "requests": {
                     "type": "object",
                     "properties": {
-                        "cpu": { "type": "string" },
-                        "memory": { "type": "string" }
+                        "cpu": { "type": ["string", "number"] },
+                        "memory": { "type": ["string"] }
                     }
                 },
                 "limits": {
                     "type": "object",
                     "properties": {
-                        "cpu": { "type": "string" },
-                        "memory": { "type": "string" }
+                        "cpu": { "type": ["string", "number"] },
+                        "memory": { "type": ["string"] }
                     }
                 }
             }

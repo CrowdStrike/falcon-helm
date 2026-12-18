@@ -1,4 +1,4 @@
-{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") (not .Values.nodeSensor.cleanupOnly) .Values.nodeSensor.guardian.proxy.enabled -}}
+{{- if and (include "falcon-clusterguard.testingEnabled" . | eq "true") (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") .Values.nodeSensor.guardian.proxy.enabled -}}
 apiVersion: v1
 kind: Pod
 metadata:

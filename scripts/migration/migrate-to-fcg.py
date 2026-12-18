@@ -1566,13 +1566,18 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
 
    diff {primary_input} {output_path}
 
-2) Run helm upgrade:
+2) Apply the InstallGuardOwner CRD that FCG adds. helm upgrade doesn't install CRDs, so the
+   upgrade fails without it. Use the falcon-platform chart version that you upgrade to:
+
+   helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
+
+3) Run helm upgrade:
 
    helm upgrade {release_name} crowdstrike/falcon-platform \\
      -n {release_ns} \\
      -f {output_path}
 
-3) Verify the upgrade:
+4) Verify the upgrade:
 """)
     if node_enabled:
         node_ds = ((fcg.get("nodeSensor") or {}).get("daemonset") or {}).get("name") or "falcon-sensor"
@@ -1590,12 +1595,12 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
     print(f"   # All FCG pods")
     print(f"   kubectl get pods -n {fcg_ns} -l app.kubernetes.io/instance={release_name}")
     print(f"""
-4) Clean up deprecated namespaces once stable:
+5) Clean up deprecated namespaces once stable:
 
    kubectl delete ns falcon-kac falcon-image-analyzer
 """)
     if node_enabled:
-        print(f"""5) To remove FCG from the cluster permanently later:
+        print(f"""6) To remove FCG from the cluster permanently later:
 
    helm uninstall does not remove /opt/CrowdStrike from the nodes. After you uninstall the release,
    install a separate cleanup release with the same values, wait for the cleanup to complete on
@@ -1606,7 +1611,9 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
      -f {output_path} --set falcon-clusterguard.cleanupOnly=true
    kubectl rollout status daemonset/falcon-cleanup-falcon-clusterguard-node-cleanup -n {fcg_ns} --timeout=10m
    helm uninstall falcon-cleanup -n {release_ns}
+   kubectl delete crd installguardowners.falcon.crowdstrike.com
 
+   helm uninstall leaves the InstallGuardOwner CRD. Delete it only if no other FCG release uses it.
    Skip this step when you reinstall or upgrade FCG: the node sensor reuses /opt/CrowdStrike.
 """)
     print(sep)

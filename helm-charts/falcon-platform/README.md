@@ -36,7 +36,7 @@ unified deployment and configuration.
   - [Uninstall the Falcon Platform Helm Chart](#uninstall-the-falcon-platform-helm-chart)
 - [Migrating from Individual Component Helm Charts](#migrating-from-individual-component-helm-charts)
 - [Migrating to Falcon Cluster Guard (FCG)](#migrating-to-falcon-cluster-guard-fcg)
-  - [What changed](#what-changes)
+  - [What changed](#what-changed)
   - [Run the migration script](#step-1--run-the-migration-script)
   - [Step 4 — Apply the upgrade](#step-4--apply-the-upgrade)
   - [Step 5 — Clean up deprecated namespaces](#step-5--clean-up-deprecated-namespaces)
@@ -738,6 +738,9 @@ helm uninstall falcon-platform -n falcon-platform
 
 # Optionally delete the release namespace, and the namespace for each Falcon component subchart
 kubectl delete namespace falcon-platform falcon-system falcon-kac falcon-image-analyzer
+
+# helm uninstall leaves the InstallGuardOwner CRD. If no other release uses it, delete it
+kubectl delete crd installguardowners.falcon.crowdstrike.com
 ```
 
 ## Migrating from Individual Component Helm Charts
@@ -872,7 +875,12 @@ Some settings move outside `imageAnalyzer` because FCG shares them across compon
 
 ### Step 4 — Apply the upgrade
 
+Apply the `InstallGuardOwner` CRD that FCG adds, then upgrade. `helm upgrade` doesn't install CRDs, so the upgrade
+fails without it. Use the `falcon-platform` chart version that you upgrade to:
+
 ```bash
+helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
+
 helm upgrade falcon-platform crowdstrike/falcon-platform \
   -n falcon-platform \
   -f my-values-fcg.yaml
@@ -1033,6 +1041,18 @@ Once you have diagnosed the root cause of the failure and addressed the issue, y
 2. Or run a `helm upgrade --install` with the necessary Helm values to [install the remaining Falcon components](#installreinstall-a-single-component).
 
 ### Upgrade Errors After Migrating to FCG
+
+#### `no matches for kind "InstallGuardOwner"`
+
+```text
+Error: UPGRADE FAILED: resource mapping not found for name: "falcon-clusterguard" namespace: "" from "": no matches for kind "InstallGuardOwner" in version "falcon.crowdstrike.com/v1alpha1"
+```
+
+The upgrade ran before the `InstallGuardOwner` CRD was applied. Apply it, then run the upgrade again:
+
+```bash
+helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
+```
 
 #### `node.enabled=true is no longer supported starting with falcon-sensor chart version 2.0.0`
 

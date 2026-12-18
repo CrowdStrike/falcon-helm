@@ -189,7 +189,15 @@ python3 scripts/migration/migrate-to-fcg.py \
 diff my-values.yaml my-values.fcg-migrated.yaml
 ```
 
-**4. Apply to your cluster:**
+**4. Apply the InstallGuardOwner CRD:**
+
+`helm upgrade` doesn't install CRDs, so apply the one FCG adds before you upgrade:
+
+```bash
+helm show crds helm-charts/falcon-platform | kubectl apply --server-side -f -
+```
+
+**5. Apply to your cluster:**
 
 ```bash
 helm upgrade falcon-platform helm-charts/falcon-platform \
@@ -443,11 +451,13 @@ falcon-clusterguard:
    is enabled, the image analyzer reads its client ID and secret from there, so
    `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
 3. **Review the warnings** — each one names a key that was dropped or needs manual review.
-4. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
+4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
+   fails without it. The script prints the command as a next step.
+5. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
    drops `falcon-sensor.node.hooks` and `falcon-sensor.node.cleanupOnly`, and never sets `cleanupOnly` in the
    migrated values. To remove FCG from the cluster permanently, uninstall FCG, then install a separate release with
-   `falcon-clusterguard.cleanupOnly=true`. The script prints these commands as the last next step. See
-   [Uninstall Helm Chart](../../helm-charts/falcon-clusterguard/README.md#uninstall-helm-chart).
+   `falcon-clusterguard.cleanupOnly=true`, and delete the CRD. The script prints these commands as the last next
+   step. See [Uninstall Helm Chart](../../helm-charts/falcon-clusterguard/README.md#uninstall-helm-chart).
 
 ## Example
 

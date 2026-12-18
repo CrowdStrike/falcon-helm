@@ -29,7 +29,7 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 rules:
 - apiGroups: [""]
-  resources: [pods, namespaces, configmaps, serviceaccounts, services, secrets, events]
+  resources: [pods, namespaces, configmaps, serviceaccounts, services, secrets, events, resourcequotas]
   verbs: [get, list]
 - apiGroups: [apps]
   resources: [deployments, daemonsets]
@@ -45,6 +45,9 @@ rules:
   verbs: [get, list]
 - apiGroups: [scheduling.k8s.io]
   resources: [priorityclasses]
+  verbs: [get, list]
+- apiGroups: [falcon.crowdstrike.com]
+  resources: [installguardowners]
   verbs: [get, list]
 {{- if include "falcon-clusterguard.openshiftEnabled" . | eq "true" }}
 - apiGroups: [security.openshift.io]

@@ -203,7 +203,6 @@ spec:
           volumeMounts:
             - name: cs-config
               mountPath: /opt/CrowdStrike/config
-            {{- /* TODO: Check with sensor team if the falconstore volume is necessary for FCG */}}
             - name: falconstore
               mountPath: /opt/CrowdStrike/falconstore
             {{- if (eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false") }}
@@ -231,7 +230,6 @@ spec:
         - name: cs-config
           hostPath:
             path: /opt/CrowdStrike/config
-        {{- /* TODO: Check with sensor team if the falconstore volume is necessary for FCG */}}
         - name: falconstore
           hostPath:
             path: /opt/CrowdStrike/falconstore

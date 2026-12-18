@@ -55,9 +55,11 @@ built around a single container image.
   - [Image Analyzer Options](#image-analyzer-options)
 - [OpenShift Compatibility](#openshift-compatibility)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
+  - [Delete the Custom Resource Definitions](#delete-the-custom-resource-definitions)
   - [Objects Left After Uninstall](#objects-left-after-uninstall)
   - [Remove FCG Permanently](#remove-fcg-permanently)
 - [Troubleshooting](#troubleshooting)
+  - [`no matches for kind "InstallGuardOwner"`](#no-matches-for-kind-installguardowner)
   - [Node Sensor Cleanup Does Not Complete](#node-sensor-cleanup-does-not-complete)
   - [Upgrade Errors](#upgrade-errors)
 - [Chart Layout](#chart-layout)
@@ -130,6 +132,11 @@ python3 scripts/migration/migrate-to-fcg.py --interactive
 > Upgrading `falcon-platform` should not need this step: the FCG subchart replaces the old subcharts'
 > objects in the same release. Namespaces labeled `falcon-kac.crowdstrike.com/admission-review=disabled`
 > stay excluded from admission control.
+
+> [!IMPORTANT]
+> When you upgrade an existing `falcon-platform` release to FCG, apply the `InstallGuardOwner` CRD first.
+> `helm upgrade` doesn't install CRDs, so the upgrade fails without it. See
+> [Step 4 — Apply the upgrade](../falcon-platform/README.md#step-4--apply-the-upgrade) in the `falcon-platform` README.
 
 See `scripts/migration/README.md` for full documentation.
 
@@ -239,6 +246,20 @@ For a complete listing of configurable parameters:
 ```bash
 helm show values crowdstrike/falcon-clusterguard
 ```
+
+### Deploying with `helm template`
+
+FCG includes the `installguardowners.falcon.crowdstrike.com` CustomResourceDefinition (CRD). `helm install` creates
+it, but `helm template` leaves it out of the rendered manifests. Apply the CRD before you apply the manifests:
+
+```bash
+helm show crds crowdstrike/falcon-clusterguard --version <chart-version> | kubectl apply --server-side -f -
+helm template falcon-clusterguard crowdstrike/falcon-clusterguard --version <chart-version> \
+  -n falcon-system -f falcon-clusterguard-values.yaml | kubectl apply -n falcon-system -f -
+```
+
+Without the CRD, `kubectl apply` fails with
+[`no matches for kind "InstallGuardOwner"`](#no-matches-for-kind-installguardowner).
 
 ## Image Configuration
 
@@ -1205,6 +1226,14 @@ helm uninstall falcon-clusterguard -n falcon-system
 `helm uninstall` removes the FCG workloads. It does not remove `/opt/CrowdStrike` from the nodes, so a later
 reinstall or upgrade reuses each node's agent ID (AID).
 
+### Delete the Custom Resource Definitions
+
+`helm uninstall` leaves the `InstallGuardOwner` CRD in the cluster. If no other release uses it, delete it:
+
+```bash
+kubectl delete crd installguardowners.falcon.crowdstrike.com
+```
+
 ### Objects Left After Uninstall
 
 The clusterguard controller creates these objects in the FCG namespace while it runs. Helm doesn't manage them, so
@@ -1272,14 +1301,35 @@ node cleanup DaemonSet. No other FCG workload is deployed, and no Falcon CID is 
 
    `kubectl debug` mounts the node filesystem at `/host`.
 
-5. Uninstall the cleanup release and delete the namespace:
+5. Uninstall the cleanup release, delete the namespace, and delete the CRDs:
 
    ```bash
    helm uninstall falcon-clusterguard-cleanup -n falcon-system
    kubectl delete ns falcon-system
+   kubectl delete crd installguardowners.falcon.crowdstrike.com
    ```
 
 ## Troubleshooting
+
+### `no matches for kind "InstallGuardOwner"`
+
+```text
+error: resource mapping not found for name: "falcon-clusterguard" namespace: "" from "falcon-clusterguard.yaml": no matches for kind "InstallGuardOwner" in version "falcon.crowdstrike.com/v1alpha1"
+ensure CRDs are installed first
+```
+
+The `InstallGuardOwner` CRD isn't in the cluster. This happens in two cases:
+
+- You applied `helm template` output. `helm template` leaves out the chart's CRDs.
+- You upgraded an existing `falcon-platform` release to FCG. `helm upgrade` doesn't install CRDs.
+
+Apply the CRD, then apply the manifests or run the upgrade again:
+
+```bash
+helm show crds crowdstrike/falcon-clusterguard --version <chart-version> | kubectl apply --server-side -f -
+```
+
+For a `falcon-platform` upgrade, use `crowdstrike/falcon-platform` in this command.
 
 ### Node Sensor Cleanup Does Not Complete
 

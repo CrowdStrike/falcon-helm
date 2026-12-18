@@ -1640,7 +1640,17 @@ class TestNextSteps(unittest.TestCase):
     def test_disabled_components_are_skipped(self):
         text = self.next_steps({"nodeSensor": {"enabled": False}})
         self.assertNotIn("daemonset/", text)
-        self.assertNotIn("falcon-image-analyzer", text.split("4)")[0])
+        self.assertNotIn("falcon-image-analyzer", text.split("5)")[0])
+
+    def test_crd_applied_before_upgrade(self):
+        text = self.next_steps({})
+        crd = text.index("helm show crds crowdstrike/falcon-platform")
+        self.assertIn("kubectl apply --server-side -f -", text[crd:])
+        self.assertLess(crd, text.index("helm upgrade falcon crowdstrike/falcon-platform"))
+
+    def test_permanent_removal_deletes_crd(self):
+        text = self.next_steps({})
+        self.assertIn("kubectl delete crd installguardowners.falcon.crowdstrike.com", text)
 
 
 def nested(path, value):

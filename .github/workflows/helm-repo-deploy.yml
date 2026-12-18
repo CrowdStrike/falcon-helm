@@ -22,20 +22,17 @@ jobs:
           egress-policy: audit
 
       - name: Checkout
-        id: checkout-gh-pages
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           ref: gh-pages
-          submodules: recursive
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      - name: Build with Jekyll
-        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 #v1.0.13
-        with:
-          source: .
-          destination: ./_site
-          build_revision: ${{ steps.checkout-gh-pages.outputs.commit }}
-          verbose: true
+      # The gh-pages branch holds static files only (index.html, index.yaml, artifacthub-repo.yml),
+      # so it is published as-is instead of being built with Jekyll.
+      - name: Stage site files
+        run: |
+          mkdir _site
+          cp index.html index.yaml artifacthub-repo.yml _site/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b #v4.0.0

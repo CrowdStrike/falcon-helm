@@ -31,6 +31,11 @@ spec:
           check_absent daemonset "{{ include "falcon-clusterguard.nodeDaemonsetName" . }}"
           check_rollout daemonset "{{ $fullname }}-node-cleanup"
           check_pods_running "node cleanup" "{{ $cleanupSelector }}"
+          {{- if include "falcon-clusterguard.imagePullSecret" . }}
+          check_pods "imagePullSecrets" "{.spec.imagePullSecrets[*].name}" "{{ include "falcon-clusterguard.imagePullSecret" . }}"
+          {{- else if include "falcon-clusterguard.registryConfigJson" . }}
+          check_pods "imagePullSecrets" "{.spec.imagePullSecrets[*].name}" "{{ include "falcon-clusterguard.pullSecretName" . }}"
+          {{- end }}
 
           echo "--- Checking the cleanup completed on every node ---"
           {{- /* The cleanup runs in the init container; a pod is Running only after it exits 0. A failing init

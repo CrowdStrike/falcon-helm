@@ -50,9 +50,21 @@ spec:
           check_pods "hostNetwork" "{.spec.hostNetwork}" "true"
           check_pods "dnsPolicy" "{.spec.dnsPolicy}" "{{ $imageAnalyzer.dnsPolicy | default "ClusterFirstWithHostNet" }}"
           {{- end }}
+          {{- if $imageAnalyzer.priorityClassName }}
+          check_pods "priorityClassName" "{.spec.priorityClassName}" "{{ $imageAnalyzer.priorityClassName }}"
+          {{- end }}
+
+          iar_config() { kubectl get configmap "${IAR_NAME}" -n "${NS}" -o jsonpath="{.data.$1}" 2>&1; }
+
+          echo "--- Checking cluster name and proxy settings ---"
+          check_equal "AGENT_CLUSTER_NAME" "$(iar_config AGENT_CLUSTER_NAME)" "{{ .Values.clusterName }}"
+          {{- range $key := list "HTTP_PROXY" "HTTPS_PROXY" "NO_PROXY" }}
+          {{- with index $imageAnalyzer.proxyConfig $key }}
+          check_equal "{{ $key }}" "$(iar_config {{ $key }})" "{{ . }}"
+          {{- end }}
+          {{- end }}
 
           echo "--- Checking run mode ---"
-          iar_config() { kubectl get configmap "${IAR_NAME}" -n "${NS}" -o jsonpath="{.data.$1}" 2>&1; }
           check_equal "AGENT_RUNMODE" "$(iar_config AGENT_RUNMODE)" "{{ ternary "socket" "watcher" $isDaemonset }}"
           check_pods "container args" "{.spec.containers[?(@.name==\"${CONTAINER}\")].args[1]}" "{{ ternary "socket" "watcher" $isDaemonset }}"
           {{- if $isDaemonset }}

@@ -181,7 +181,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
         runAsNonRoot: true
+        {{- /* OpenShift assigns the UID from the namespace range and rejects a fixed one. */}}
+        {{- if not (include "falcon-clusterguard.openshiftEnabled" . | eq "true") }}
         runAsUser: 1234
+        {{- end }}
       serviceAccountName: {{ include "falcon-clusterguard.clusterServiceAccountName" . }}
       shareProcessNamespace: true
       {{- with .Values.clusterguardController.affinity }}

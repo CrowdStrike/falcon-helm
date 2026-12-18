@@ -37,6 +37,11 @@ spec:
           {{- if or .Values.nodeSensor.daemonset.priorityClassCreate .Values.gke.autopilot }}
           check_exists priorityclass "{{ include "falcon-clusterguard.priorityClassName" . }}"
           {{- end }}
+          {{- if .Values.clusterName }}
+          check_equal "ConfigMap FALCON_CLUSTER_NAME" \
+            "$(kubectl get configmap "{{ include "falcon-clusterguard.nodeConfigMapName" . }}" -n "${NS}" -o jsonpath='{.data.FALCON_CLUSTER_NAME}' 2>&1)" \
+            "{{ .Values.clusterName }}"
+          {{- end }}
 
           echo "--- Checking pod annotations and labels ---"
           check_pods "{{ .Values.nodeSensor.daemonset.podAnnotationKey }} annotation" \
@@ -47,6 +52,9 @@ spec:
           {{- if and .Values.gke.autopilot .Values.gke.deployAllowListVersion }}
           check_pods "GKE Autopilot allowlist label" "{.metadata.labels.cloud\.google\.com/matching-allowlist}" \
             "crowdstrike-falconsensor-deploy-allowlist-{{ .Values.gke.deployAllowListVersion }}"
+          {{- end }}
+          {{- if or .Values.nodeSensor.daemonset.priorityClassName .Values.gke.autopilot }}
+          check_pods "priorityClassName" "{.spec.priorityClassName}" "{{ include "falcon-clusterguard.priorityClassName" . }}"
           {{- end }}
 
           {{- if eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false" }}

@@ -41,6 +41,28 @@ spec:
           check_exists clusterrolebinding "{{ $fullname }}-security-crb"
           check_exists role "{{ $fullname }}-role"
           check_exists rolebinding "{{ $fullname }}-rolebinding"
+          {{- /* KAC owns the install guard webhook it creates with this fixed-name object, so uninstall removes it. */}}
+          check_exists installguardowner falcon-clusterguard
+
+          echo "--- Checking ResourceQuota and pod priority ---"
+          {{- /* Pods with system-cluster-critical priority are admitted outside kube-system only when a
+                 ResourceQuota scoped to that priority exists in the namespace. */}}
+          RQ_NAME="{{ $fullname }}-rq"
+          check_exists resourcequota "${RQ_NAME}"
+          check_equal "ResourceQuota '${RQ_NAME}' pods" \
+            "$(kubectl get resourcequota "${RQ_NAME}" -n "${NS}" -o jsonpath='{.spec.hard.pods}' 2>&1)" "{{ .Values.clusterguardController.resourceQuota.pods }}"
+          check_equal "ResourceQuota '${RQ_NAME}' PriorityClass scope" \
+            "$(kubectl get resourcequota "${RQ_NAME}" -n "${NS}" -o jsonpath='{.spec.scopeSelector.matchExpressions[0].values[*]}' 2>&1)" \
+            "system-cluster-critical{{ if .Values.gke.enabled }} system-node-critical{{ end }}"
+          check_pods "priorityClassName" "{.spec.priorityClassName}" "system-cluster-critical"
+
+          {{- /* Without clusterName, the controller creates falcon-kac-meta itself with the discovered name. */}}
+          {{- if .Values.clusterName }}
+
+          echo "--- Checking cluster name ---"
+          check_equal "ConfigMap 'falcon-kac-meta' ClusterName" \
+            "$(kubectl get configmap falcon-kac-meta -n "${NS}" -o jsonpath='{.data.ClusterName}' 2>&1)" "{{ .Values.clusterName }}"
+          {{- end }}
 
           echo "--- Checking pod annotations and labels ---"
           check_pods "injection annotation" "{.metadata.annotations.sensor\.falcon-system\.crowdstrike\.com/injection}" "disabled"
@@ -59,14 +81,14 @@ spec:
           check_equal "ConfigMap '${CM_NAME}' __CS_ADMISSION_CONTROL_ENABLED" \
             "$(kubectl get configmap "${CM_NAME}" -n "${NS}" -o jsonpath='{.data.__CS_ADMISSION_CONTROL_ENABLED}' 2>&1)" "{{ $admissionControl }}"
           WEBHOOK_CONFIG="validating.{{ include "falcon-clusterguard.webhookName" . }}"
-          {{- if $admissionControl }}
+          {{- /* The webhook Service exists whenever the controller runs: the install guard webhook also uses it. */}}
           check_exists service webhook
           check_endpoints webhook
+          {{- if $admissionControl }}
           check_exists validatingwebhookconfiguration "${WEBHOOK_CONFIG}"
           check_equal "ValidatingWebhookConfiguration failurePolicy" \
             "$(kubectl get validatingwebhookconfiguration "${WEBHOOK_CONFIG}" -o jsonpath='{.webhooks[0].failurePolicy}' 2>&1)" "{{ .Values.clusterguardController.webhook.failurePolicy }}"
           {{- else }}
-          check_absent service webhook
           check_absent validatingwebhookconfiguration "${WEBHOOK_CONFIG}"
           {{- end }}
 

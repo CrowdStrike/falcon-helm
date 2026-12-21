@@ -136,13 +136,10 @@ clusterVisibility:
     # see the latest state of the configmaps.
     enabled: true
 
-# Falcon KAC can usually discover the clusterName automatically so setting clusterName here is normally
-# not necessary, but in some cases the clusterName cannot be discovered by the KAC, e.g. for self-hosted
-# kubernetes clusters such as MicroK8s. In those case, the clusterName can be manually set here.
-# The clusterName is displayed as hostname for KAC in the Host Management UI.
-# Note: if the clusterName is detected by the KAC, this value will be overwritten
-# for the falcon-kac that will be displayed in the Host Management UI.
-# Important Note: if the clusterName is detected by the agent, this value will be overwritten
+# Falcon KAC can usually discover the clusterName, so setting it is normally not necessary. Set it when
+# discovery fails, e.g. on self-hosted clusters or when pods cannot reach the instance metadata service.
+# When set, this value is used and discovery is skipped. The clusterName is displayed as the hostname for
+# KAC in the Host Management UI.
 clusterName: ""
 
 # Falcon Image Analyzer namespace

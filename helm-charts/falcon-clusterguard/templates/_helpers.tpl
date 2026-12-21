@@ -60,8 +60,7 @@ Set the webhook name (used in ValidatingWebhookConfiguration)
 
 {{/*
 DNS names for the admission webhook TLS certificate, as a YAML list (use with fromYamlArray).
-The first entry is the certificate's common name. Shared by the Helm-generated certificate
-(cg-controller/deployment.yaml) and the cert-manager Certificate (cg-controller/certificate.yaml).
+Shared by the Helm-generated certificate and the cert-manager Certificate.
 */}}
 {{- define "falcon-clusterguard.webhookDNSNames" -}}
 {{- $ns := include "falcon-clusterguard.namespace" . -}}
@@ -70,6 +69,21 @@ The first entry is the certificate's common name. Shared by the Helm-generated c
 {{- $fullName = printf "webhook.%s.svc.%s" $ns .Values.clusterguardController.domainName -}}
 {{- end -}}
 {{- list $fullName (printf "%s.cluster.local" $fullName) (printf "webhook.%s" $ns) "webhook" | toYaml -}}
+{{- end -}}
+
+{{/*
+Common name of the node sensor gRPC client certificate (falcon-node-sensor-tls). Shared by the
+Helm-generated certificate and the cert-manager Certificate.
+*/}}
+{{- define "falcon-clusterguard.grpcClientCommonName" -}}
+falcon-sensor-client
+{{- end -}}
+
+{{/*
+SPIFFE ID of the node sensor gRPC client certificate, naming the node sensor ServiceAccount.
+*/}}
+{{- define "falcon-clusterguard.grpcClientSpiffeID" -}}
+{{- printf "spiffe://cluster.local/ns/%s/sa/%s" (include "falcon-clusterguard.namespace" .) (include "falcon-clusterguard.nodeServiceAccountName" .) -}}
 {{- end -}}
 
 {{/*

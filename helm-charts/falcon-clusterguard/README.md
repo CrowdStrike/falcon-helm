@@ -555,7 +555,7 @@ the same way.
 | `clusterguardController.domainName`                   | Custom DNS domain suffix. Also changes the admission webhook certificate's DNS names to `webhook.<namespace>.svc.<domainName>`                                                               | None    |
 | `imageAnalyzer.iarAgentService.autoCertificateUpdate` | Regenerate the Image Analyzer certificate on each `helm upgrade`. Set to `false` to reuse it. Ignored with cert-manager.                                                                     | `true`  |
 | `imageAnalyzer.iarAgentService.certExpiration`        | Image Analyzer certificate validity period in days. Minimum `1`                                                                                                                              | `3650`  |
-| `imageAnalyzer.iarAgentService.domainName`            | Custom DNS domain suffix for the Image Analyzer certificate (e.g., `testing.io` if `svc.testing.io` is required)                                                                             | None    |
+| `imageAnalyzer.iarAgentService.domainName`            | Custom DNS domain suffix. Adds `iar-agent-service.<namespace>.svc.<domainName>` to the Image Analyzer certificate's DNS names (e.g., `testing.io` if `svc.testing.io` is required)           | None    |
 
 ### Helm-Generated Certificates
 

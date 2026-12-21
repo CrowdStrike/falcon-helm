@@ -104,7 +104,7 @@ spec:
 
 ---
 {{- /* Node sensor client certificate — presented by falcon-sensor pods to the gRPC server.
-       SPIFFE URI SAN allows the gRPC server to enforce identity-based authorization. */}}
+       Same common name and SPIFFE ID as the Helm-generated certificate. */}}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -118,8 +118,9 @@ spec:
     name: falcon-grpc-ca-issuer
     kind: Issuer
   duration: "{{ mul .Values.clusterguardController.certExpiration 24 }}h"
+  commonName: {{ include "falcon-clusterguard.grpcClientCommonName" . }}
   uris:
-    - spiffe://cluster.local/ns/{{ $ns }}/sa/{{ include "falcon-clusterguard.nodeServiceAccountName" . }}
+    - {{ include "falcon-clusterguard.grpcClientSpiffeID" . }}
   usages:
     - client auth
 {{- end }}

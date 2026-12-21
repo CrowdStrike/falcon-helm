@@ -42,18 +42,17 @@ IAR service name — hardcoded to match what the IAR binary expects
 
 {{/*
 DNS names for the IAR agent service TLS certificate, as a YAML list (use with fromYamlArray).
-The first entry is the certificate's common name. Same names as the standalone
-falcon-image-analyzer chart. Shared by the Helm-generated certificate (image-analyzer/tls-secret.yaml)
-and the cert-manager Certificate (image-analyzer/certificate.yaml).
+Shared by the Helm-generated certificate and the cert-manager Certificate.
 */}}
 {{- define "falcon-clusterguard.iarDNSNames" -}}
 {{- $ns := include "falcon-clusterguard.namespace" . -}}
 {{- $svcName := include "falcon-clusterguard.iarAgentService" . -}}
 {{- $fullSvcName := printf "%s.%s.svc" $svcName $ns -}}
-{{- if .Values.imageAnalyzer.iarAgentService.domainName -}}
-{{- $fullSvcName = printf "%s.%s.svc.%s" $svcName $ns .Values.imageAnalyzer.iarAgentService.domainName -}}
+{{- $names := list $fullSvcName (printf "%s.cluster.local" $fullSvcName) (printf "%s.%s" $svcName $ns) $svcName -}}
+{{- with .Values.imageAnalyzer.iarAgentService.domainName -}}
+{{- $names = append $names (printf "%s.%s" $fullSvcName .) -}}
 {{- end -}}
-{{- list $fullSvcName (printf "%s.cluster.local" $fullSvcName) (printf "%s.%s" $fullSvcName $ns) | toYaml -}}
+{{- $names | toYaml -}}
 {{- end -}}
 
 {{/*

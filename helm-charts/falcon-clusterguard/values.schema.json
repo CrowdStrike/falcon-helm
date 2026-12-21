@@ -694,7 +694,10 @@
                     }
                 },
                 "hostNetwork": {"type": "boolean", "default": false},
-                "dnsPolicy": {"type": ["null", "string"]},
+                "dnsPolicy": {
+                  "type": ["null", "string"],
+                  "enum": [null, "ClusterFirst", "ClusterFirstWithHostNet", "Default", "None"]
+                },
                 "podAnnotations": {"type": "object", "default": {}},
                 "podLabels": {
                     "type": "object",

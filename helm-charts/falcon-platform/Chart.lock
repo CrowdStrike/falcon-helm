@@ -1,9 +1,9 @@
 dependencies:
 - name: falcon-clusterguard
   repository: file://../falcon-clusterguard
-  version: 0.1.0
+  version: 0.1.0-rc.1
 - name: falcon-sensor
   repository: file://../falcon-sensor
-  version: 1.37.0
-digest: sha256:3252344e2b56392d813b4e2b789fa345c11dded879068e84f4f9612f5ad8d5a6
-generated: "2026-12-16T16:27:49.932053-05:00"
+  version: 2.0.0-rc.1
+digest: sha256:f03f8ff62bd3687a8116f2371da24fb10d745d31c7dc5f42ad3003193940c417
+generated: "2026-12-21T14:34:56.394793-05:00"

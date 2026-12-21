@@ -48,7 +48,7 @@
           (printf "%s" $apiSvcName) }}
       {{- $grpcCA = genCA (printf "%s-clusterguard ca" $ns) $certValid }}
       {{- $grpcServerCert = genSignedCert $apiFullName nil $apiAltNames $certValid $grpcCA }}
-      {{- $grpcClientCert = genSignedCert "falcon-sensor-client" nil (list (printf "URI:spiffe://cluster.local/ns/%s/sa/falcon-sensor" $ns)) $certValid $grpcCA }}
+      {{- $grpcClientCert = genSignedCert (include "falcon-clusterguard.grpcClientCommonName" .) nil (list (printf "URI:%s" (include "falcon-clusterguard.grpcClientSpiffeID" .))) $certValid $grpcCA }}
     {{- end }}
   {{- end }}
 

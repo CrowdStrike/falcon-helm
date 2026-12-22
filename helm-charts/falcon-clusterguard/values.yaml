@@ -63,6 +63,8 @@ falcon:
 # When imageAnalyzer.enabled is true, the same secret must also contain AGENT_CLIENT_ID,
 # AGENT_CLIENT_SECRET, and AGENT_CID. Credentials are not mixed across sources: with
 # falconSecret, imageAnalyzer.crowdstrikeConfig.clientID/clientSecret must be empty.
+# On GKE Autopilot, secretName must be "falcon-clusterguard-secret". "falcon-node-sensor-secret", the name the
+# falcon-sensor chart requires, is also accepted for migrated installs.
 falconSecret:
   enabled: false
   secretName: ""
@@ -236,10 +238,12 @@ nodeSensor:
   guardian:
     proxy:
       enabled: false
-      # Container port for the proxy (1024-65535). Required when enabled is true.
+      # Container port for the proxy (40000-49512). Required when enabled is true.
+      # On GKE Autopilot, this must be 48080.
       port:
       # Name of an optional Secret containing CA certificate(s) for upstream TLS verification.
       # If the Secret does not exist, the proxy runs without a custom CA bundle.
+      # On GKE Autopilot, this must be "falcon-proxy-tls".
       tlsSecretName: falcon-proxy-tls
 
   # Custom DNS configuration mapped directly to the pod spec dnsConfig field.

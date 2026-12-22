@@ -332,6 +332,27 @@ Validate that nodeSensor.daemonset.resources requests and limits meet the node s
 {{- end -}}
 
 {{/*
+Validate the node sensor values that the GKE Autopilot WorkloadAllowlist lists with fixed values. Any other
+value fails the install, instead of GKE Autopilot rejecting the DaemonSet.
+*/}}
+{{- define "falcon-clusterguard.validateGkeAutopilotValues" -}}
+{{- if .Values.gke.autopilot -}}
+  {{- $falconSecretName := include "falcon-clusterguard.falconSecretName" . -}}
+  {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (has $falconSecretName (list "falcon-clusterguard-secret" "falcon-node-sensor-secret"))) -}}
+  {{- fail "falconSecret.secretName must be \"falcon-clusterguard-secret\" when GKE Autopilot is enabled" -}}
+  {{- end -}}
+  {{- if .Values.nodeSensor.guardian.proxy.enabled -}}
+    {{- if ne .Values.nodeSensor.guardian.proxy.tlsSecretName "falcon-proxy-tls" -}}
+    {{- fail "nodeSensor.guardian.proxy.tlsSecretName must be \"falcon-proxy-tls\" when GKE Autopilot is enabled" -}}
+    {{- end -}}
+    {{- if ne (toString .Values.nodeSensor.guardian.proxy.port) "48080" -}}
+    {{- fail "nodeSensor.guardian.proxy.port must be 48080 when GKE Autopilot is enabled" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Init container args for the node daemonset (falconstore setup + cluster-id configure)
 */}}
 {{- define "falcon-clusterguard.nodeInitArgs" -}}

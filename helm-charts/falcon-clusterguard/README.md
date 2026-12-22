@@ -913,10 +913,19 @@ skopeo copy \
   docker://my-registry.company.com/falcon-clusterguard:<TAG>
 ```
 
-#### Falcon Secret usage with GKE Autopilot
+#### Required values on GKE Autopilot
 
-When using `falconSecret` with GKE Autopilot, `falconSecret.secretName` must be
-`"falcon-node-sensor-secret"`. Any other secret name is disallowed by GKE Autopilot.
+The WorkloadAllowlist lists these node sensor values with fixed values, so FCG requires them when
+`gke.autopilot=true`. Any other value fails the install.
+
+| Value                                     | Required value                                               | Applies when                             |
+|:------------------------------------------|:-------------------------------------------------------------|:-----------------------------------------|
+| `falconSecret.secretName`                 | `falcon-clusterguard-secret`, or `falcon-node-sensor-secret` | `falconSecret.enabled=true`              |
+| `nodeSensor.guardian.proxy.tlsSecretName` | `falcon-proxy-tls`                                           | `nodeSensor.guardian.proxy.enabled=true` |
+| `nodeSensor.guardian.proxy.port`          | `48080`                                                      | `nodeSensor.guardian.proxy.enabled=true` |
+
+`falcon-node-sensor-secret` is the name the `falcon-sensor` chart requires on GKE Autopilot. FCG accepts it so an
+existing Secret works after you migrate. Use `falcon-clusterguard-secret` for new installs.
 
 ## Cluster Guard Controller Configuration
 

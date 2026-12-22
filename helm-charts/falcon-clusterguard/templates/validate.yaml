@@ -10,6 +10,7 @@ with a descriptive error when the top-level FCG configuration is invalid.
 
   {{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
     {{- include "falcon-clusterguard.validateDaemonsetResources" . }}
+    {{- include "falcon-clusterguard.validateGkeAutopilotValues" . }}
   {{- end }}
 
   {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}

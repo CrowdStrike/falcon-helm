@@ -1,12 +1,9 @@
 dependencies:
+- name: falcon-clusterguard
+  repository: file://../falcon-clusterguard
+  version: 0.1.0-rc.1
 - name: falcon-sensor
   repository: file://../falcon-sensor
-  version: 1.37.0
-- name: falcon-kac
-  repository: file://../falcon-kac
-  version: 1.7.0
-- name: falcon-image-analyzer
-  repository: file://../falcon-image-analyzer
-  version: 1.2.1
-digest: sha256:4d39f53c03525c470a0e10f7b1d6bd630ce24ab5c558d571b6e2df88ce357fb8
-generated: "2026-08-24T12:54:18.884211-04:00"
+  version: 2.0.0-rc.1
+digest: sha256:f03f8ff62bd3687a8116f2371da24fb10d745d31c7dc5f42ad3003193940c417
+generated: "2026-12-21T14:34:56.394793-05:00"

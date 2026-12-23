@@ -1,0 +1,41 @@
+apiVersion: v2
+name: falcon-clusterguard
+description: A Helm chart to deploy CrowdStrike Falcon Cluster Guard (FCG) - a unified K8s security service combining node sensor, cluster visibility, admission controller, and image analyzer.
+
+# A chart can be either an 'application' or a 'library' chart.
+#
+# Application charts are a collection of templates that can be packaged into versioned archives
+# to be deployed.
+type: application
+
+# This is the chart version. This version number should be incremented each time you make changes
+# to the chart and its templates, including the app version.
+# Versions are expected to follow Semantic Versioning (https://semver.org/)
+version: 0.1.0-rc.1
+
+# This is the version number of the application being deployed. This version number should be
+# incremented each time you make changes to the application. Versions are not expected to
+# follow Semantic Versioning. They should reflect the version the application is using.
+appVersion: "8.14"
+
+keywords:
+  - CrowdStrike
+  - Falcon
+  - EDR
+  - kubernetes
+  - security
+  - monitoring
+  - alerting
+  - clusterguard
+
+home: https://crowdstrike.com
+
+sources:
+  - https://github.com/CrowdStrike/falcon-helm
+
+maintainers:
+  - name: CrowdStrike Deployment Engineering
+    email: integrations@crowdstrike.com
+
+icon: https://raw.githubusercontent.com/CrowdStrike/falcon-helm/main/images/crowdstrike-logo.svg
+kubeVersion: ">1.22.0-0"

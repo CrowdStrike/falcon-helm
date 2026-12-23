@@ -17,9 +17,9 @@ spec:
     {{- include "ra-self-hosted.labels-executor" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/executor-configmap.yaml") . | sha256sum }}
-{{ if .Values.executor.podAnnotations -}}
-{{- .Values.executor.podAnnotations | indent 8 -}}
-{{- end }}
+        {{- with .Values.executor.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       serviceAccountName: {{ include "ra-self-hosted-executor.fullname" . }}
       securityContext:
@@ -313,8 +313,12 @@ spec:
       affinity:
         {{- .Values.executor.affinity | toYaml | nindent 8 }}
       {{- end }}
+      {{- if .Values.executor.tolerations }}
+      tolerations:
+        {{- .Values.executor.tolerations | toYaml | nindent 8 }}
+      {{- end }}
       {{- if .Values.executor.priorityClassName }}
-      priorityClassName: {{- .Values.executor.priorityClassName }}
+      priorityClassName: {{ .Values.executor.priorityClassName }}
       {{- end }}
       volumes:
         - name: storage

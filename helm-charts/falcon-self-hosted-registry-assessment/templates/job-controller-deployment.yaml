@@ -17,6 +17,9 @@ spec:
     {{- include "ra-self-hosted-job-controller.labels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/job-controller-configmap.yaml") . | sha256sum }}
+        {{- with .Values.jobController.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
     spec:
       securityContext:
 {{ if .Values.jobController.podSecurityContext -}}
@@ -154,8 +157,12 @@ spec:
       affinity:
         {{- .Values.jobController.affinity | toYaml | nindent 8 }}
       {{- end }}
+      {{- if .Values.jobController.tolerations }}
+      tolerations:
+        {{- .Values.jobController.tolerations | toYaml | nindent 8 }}
+      {{- end }}
       {{- if .Values.jobController.priorityClassName }}
-      priorityClassName: {{- .Values.jobController.priorityClassName }}
+      priorityClassName: {{ .Values.jobController.priorityClassName }}
       {{- end }}
       volumes:
         - name: db

@@ -36,8 +36,8 @@ spec:
           echo "--- Checking supporting resources ---"
           check_exists configmap "${IAR_NAME}"
           check_exists serviceaccount "{{ include "falcon-clusterguard.iarServiceAccountName" . }}"
-          check_exists clusterrole "${IAR_NAME}"
-          check_exists clusterrolebinding "${IAR_NAME}"
+          check_exists clusterrole "{{ include "falcon-clusterguard.iarClusterRoleName" . }}"
+          check_exists clusterrolebinding "{{ include "falcon-clusterguard.iarClusterRoleName" . }}"
 
           echo "--- Checking iar-agent-service ---"
           check_exists service "{{ include "falcon-clusterguard.iarAgentService" . }}"

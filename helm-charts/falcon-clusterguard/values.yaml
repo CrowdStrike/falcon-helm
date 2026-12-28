@@ -1,10 +1,7 @@
-# Default values for falcon-clusterguard.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
-#
 # Falcon Cluster Guard (FCG) is a unified Kubernetes security service that combines:
 #   - Falcon node-sensor DaemonSet (kernel/eBPF endpoint protection)
-#   - Falcon clusterguard-controller (validating webhook for K8s workloads + metadata service for visibility)
+#   - Falcon clusterguard-controller (metadata service for visibility + validating webhook for K8s workloads)
+#   - Falcon image-analyzer (image assessment at runtime)
 
 # Deploy only the node cleanup DaemonSet, which removes the Falcon sensor files from every node. Use it only to
 # remove FCG from the cluster permanently. See "Uninstall Helm Chart" in the chart README.
@@ -32,7 +29,7 @@ image:
   # Overrides the image tag. In general, tags should not be used (including semver tags or `latest`).
   # This variable is provided for those who have yet to move off of using tags. The sha256 digest
   # should be used in place of tags for increased security and image immutability.
-  tag: "8.14.0-XXXXX-1"
+  tag: "8.14.0-1303-1"
   # Setting a digest will override any tag and should be used instead of tags.
   #
   # Example digest variable configuration:
@@ -136,8 +133,8 @@ gke:
   #   - the Image Analyzer pod gets an init container that waits for the GKE metadata server,
   #     which Workload Identity needs before the Image Analyzer starts
   enabled: false
-  # Set to true on GKE Autopilot clusters. Applies Autopilot resource defaults and the
-  # PriorityClass and WorkloadAllowlist annotations to the node sensor DaemonSets.
+  # Set to true on GKE Autopilot clusters. Applies Autopilot resource defaults, the PriorityClass,
+  # and the WorkloadAllowlist pod labels to the node sensor DaemonSets.
   autopilot: false
   # Version of the GKE Autopilot WorkloadAllowlist for the node sensor DaemonSet
   deployAllowListVersion: ""
@@ -165,7 +162,8 @@ nodeSensor:
     feature:
     tags:
 
-  # ServiceAccount for the node sensor DaemonSet and post-delete cleanup DaemonSet.
+  # ServiceAccount for the node sensor DaemonSet. The cleanupOnly DaemonSet uses its own
+  # ServiceAccount, "<name>-node-cleanup".
   # Bound to the privileged SCC on OpenShift (requires host access for kernel/eBPF sensor).
   serviceAccount:
     name: falcon-node-sensor-sa
@@ -276,7 +274,7 @@ clusterguardController:
 
   # ServiceAccount for the clusterguard-controller Deployment.
   serviceAccount:
-    name: falcon-cg-controller-sa
+    name: falcon-clusterguard-controller-sa
     annotations: {}
 
   # ResourceQuota for clusterguard-controller pods (scoped to system-cluster-critical PriorityClass)
@@ -427,8 +425,9 @@ imageAnalyzer:
   #                container runtime socket. Requires crowdstrikeConfig.agentRuntime.
   mode: deployment
 
+  # ServiceAccount for the image analyzer. If empty, defaults to "<release-fullname>-iar-sa".
   serviceAccount:
-    name: ""
+    name: falcon-clusterguard-iar-sa
     annotations: {}
 
   crowdstrikeConfig:
@@ -558,7 +557,7 @@ openshift:
   # Name of the node sensor SCC. Defaults to "<release-fullname>-node-sensor".
   nodeSCCName: ""
 
-  # Name of the clusterguard controller SCC. Defaults to "<release-fullname>-cg-controller".
+  # Name of the clusterguard controller SCC. Defaults to "<release-fullname>-controller".
   cgControllerSCCName: ""
 
   # Name of the image analyzer SCC. Defaults to "<release-fullname>-iar".

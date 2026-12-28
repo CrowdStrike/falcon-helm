@@ -8,14 +8,27 @@ container registry accessible to your Kubernetes deployment.
 ## Enabled Components
 
 {{- $anyEnabled := false }}
-
-{{- if (index .Values "falcon-clusterguard").enabled }}
-{{- $anyEnabled = true }}
 {{- $fcg := index .Values "falcon-clusterguard" }}
+{{- $sensor := index .Values "falcon-sensor" }}
+
+{{- if and $fcg.enabled $fcg.cleanupOnly }}
+{{- $anyEnabled = true }}
+
+✓ Falcon Cluster Guard node cleanup (cleanupOnly=true)
+  - Namespace: {{ $fcg.namespaceOverride | default .Release.Namespace }}
+  - Deploys only the node cleanup DaemonSet, which removes /opt/CrowdStrike from every node.
+    No other FCG workload is deployed.
+
+{{- else if $fcg.enabled }}
+{{- $anyEnabled = true }}
 
 ✓ Falcon Cluster Guard
   - Namespace: {{ $fcg.namespaceOverride | default .Release.Namespace }}
-  - Image: {{ $fcg.image.repository }}:{{ $fcg.image.tag | default "latest" }}
+  {{- if $fcg.image.digest }}
+  - Image: {{ $fcg.image.repository }}@{{ $fcg.image.digest }}
+  {{- else }}
+  - Image: {{ $fcg.image.repository }}:{{ $fcg.image.tag }}
+  {{- end }}
   - Cluster name: {{ $fcg.clusterName | default "(auto-discovered)" }}
 
   {{- if $fcg.nodeSensor.enabled }}
@@ -53,50 +66,15 @@ container registry accessible to your Kubernetes deployment.
 
 {{- end }}
 
-{{- if (index .Values "falcon-sensor").enabled }}
+{{- if and $sensor.enabled $sensor.container.enabled }}
 {{- $anyEnabled = true }}
-{{- $sensorType := "" }}
-{{- $sensorDeploymentType := "" }}
-{{- if (index .Values "falcon-sensor").node.enabled }}
-{{- $sensorType = "Node" }}
-{{- $sensorDeploymentType = "daemonset" }}
-{{- else if (index .Values "falcon-sensor").container.enabled }}
-{{- $sensorType = "Container" }}
-{{- $sensorDeploymentType = "sidecar" }}
-{{- end }}
 
-✓ Falcon Sensor - Runtime {{ $sensorType }} Protection
-  - Deployment: {{ $sensorDeploymentType }}
-  - Namespace: {{ (index .Values "falcon-sensor").namespaceOverride }}
-
-{{- if (index .Values "falcon-sensor").node.enabled }}
-
-    {{ "\033[33m" }}WARNING: falcon-sensor node mode is deprecated.
-    Node sensor is now part of falcon-clusterguard. Set falcon-sensor.node.enabled=false
-    and enable falcon-clusterguard to migrate.{{ "\033[0m" }}
-  {{- if (index .Values "falcon-sensor").node.backend }}
-
-    {{ "\033[33m" }}WARNING: falcon-sensor.node.backend is deprecated and will be ignored.
-    It may be removed in a future helm release.{{ "\033[0m" }}
-  {{- end }}
-{{- end }}
-
-{{- if (index .Values "falcon-sensor").container.enabled }}
+✓ Falcon Container Sensor (sidecar injection)
+  - Namespace: {{ $sensor.namespaceOverride }}
 
 CrowdStrike Falcon sensors will deploy across all pods as sidecars in your Kubernetes cluster after
 installing this Helm chart and starting a new pod deployment for all your applications.
 The default image name to deploy the pod sensor is `falcon-sensor`.
-{{- end }}
-{{- end }}
-
-{{- /* falcon-image-analyzer is no longer a subchart; its values only remain from older releases
-       (for example with --reuse-values). Warn instead of reporting a component that isn't deployed. */}}
-{{- if (index .Values "falcon-image-analyzer" | default dict).enabled }}
-
-{{ "\033[33m" }}WARNING: falcon-image-analyzer is no longer part of falcon-platform, so the
-falcon-image-analyzer.* values are ignored and no standalone image analyzer is deployed.
-The image analyzer is now part of falcon-clusterguard: move these settings to
-falcon-clusterguard.imageAnalyzer.* (scripts/migration/migrate-to-fcg.py does this).{{ "\033[0m" }}
 {{- end }}
 
 {{- if not $anyEnabled }}
@@ -112,15 +90,23 @@ Check deployment status with:
 Monitor components:
   kubectl logs -l app.kubernetes.io/instance={{ .Release.Name }} -n <component-namespace>
 
-{{- if (index .Values "falcon-clusterguard").enabled }}
-{{- $fcg := index .Values "falcon-clusterguard" }}
+{{- if and $fcg.enabled $fcg.cleanupOnly }}
+
+## Falcon Cluster Guard Node Cleanup
+
+  Wait for the cleanup to complete on every node, then uninstall this release:
+    kubectl rollout status daemonset/{{ include "falcon-platform.fcgFullname" . }}-node-cleanup -n {{ $fcg.namespaceOverride | default .Release.Namespace }} --timeout=10m
+    helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+  See "Remove FCG Permanently" in the falcon-clusterguard chart README.
+{{- else if $fcg.enabled }}
 {{- $ns := $fcg.namespaceOverride | default .Release.Namespace }}
 
 ## Falcon Cluster Guard Status
 
   {{- if $fcg.nodeSensor.enabled }}
   Node sensor DaemonSet:
-    kubectl rollout status daemonset/{{ ($fcg.nodeSensor.daemonset).name | default "falcon-sensor" }} -n {{ $ns }}
+    kubectl rollout status daemonset/{{ if $fcg.nameOverride }}{{ printf "%s-sensor" ($fcg.nameOverride | trunc 56 | trimSuffix "-") }}{{ else }}falcon-sensor{{ end }} -n {{ $ns }}
   {{- end }}
   {{- if eq (include "falcon-platform.clusterGuardDisabled" .) "false" }}
   Cluster Guard Controller Deployment:
@@ -138,10 +124,3 @@ When utilizing your own registry, a common error on installation is forgetting
 to add your containerized sensor to your local image registry prior to
 executing `helm install`. Please read the Helm Chart's readme for more
 deployment considerations.
-{{- if or (and (index .Values "falcon-sensor").enabled (index .Values "falcon-sensor").node.enabled) (index .Values "falcon-kac").enabled (index .Values "falcon-image-analyzer").enabled }}
-
-{{ "\033[33m" }}ANNOUNCEMENT: In January 2027, the Falcon sensor for Linux (DaemonSet), Kubernetes Admission
-Controller (KAC), and Image Assessment at Runtime (IAR) will be consolidated into Falcon Cluster Guard.
-Read the Falcon Cluster Guard Announcement to prepare your environment:
-https://github.com/CrowdStrike/falcon-helm/blob/main/FALCON_CLUSTER_GUARD.md{{ "\033[0m" }}
-{{- end }}

@@ -4,6 +4,7 @@
   "title": "CrowdStrike Falcon Platform Umbrella Chart Values Schema",
   "description": "Schema for the falcon-platform umbrella chart configuration",
   "required": ["global"],
+  "additionalProperties": false,
   "properties": {
     "createComponentNamespaces": {
       "type": "boolean",
@@ -126,8 +127,8 @@
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Enable Falcon Sensor deployment",
-          "default": true
+          "description": "Enable the Falcon Container sensor. Also set container.enabled=true. Node mode isn't supported; for sensor LTS, use falcon-platform 1.5.x.",
+          "default": false
         }
       }
     },
@@ -142,16 +143,11 @@
         }
       }
     },
+    "falcon-kac": {
+      "description": "Removed in falcon-platform 2.0.0. Only enabled: false is allowed; other values fail with an error that points sensor LTS users to falcon-platform 1.5.x."
+    },
     "falcon-image-analyzer": {
-      "type": "object",
-      "description": "Falcon Image Analyzer configuration", 
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "Enable Falcon Image Analyzer deployment",
-          "default": true
-        }
-      }
+      "description": "Removed in falcon-platform 2.0.0. Only enabled: false is allowed; other values fail with an error that points sensor LTS users to falcon-platform 1.5.x."
     }
   }
 }

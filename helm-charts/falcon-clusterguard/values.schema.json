@@ -462,7 +462,7 @@
                     "properties": {
                         "name": {
                             "type": "string",
-                            "default": "falcon-cg-controller-sa"
+                            "default": "falcon-clusterguard-controller-sa"
                         },
                         "annotations": {
                             "type": "object"
@@ -630,7 +630,10 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
-                        "name": {"type": "string"},
+                        "name": {
+                            "type": "string",
+                            "default": "falcon-clusterguard-iar-sa"
+                        },
                         "annotations": {
                             "type": "object",
                             "default": {},

@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -29,6 +30,7 @@ REPO_ROOT = SCRIPTS_DIR.parents[1]
 SCRIPT = SCRIPTS_DIR / "migrate-to-fcg.py"
 README = SCRIPTS_DIR / "README.md"
 FCG_CHART = REPO_ROOT / "helm-charts" / "falcon-clusterguard"
+PLATFORM_CHART = REPO_ROOT / "helm-charts" / "falcon-platform"
 
 _spec = importlib.util.spec_from_file_location("migrate_to_fcg", SCRIPT)
 mig = importlib.util.module_from_spec(_spec)
@@ -96,6 +98,7 @@ falcon-sensor:
       pullPolicy: IfNotPresent
       pullSecrets: sensor-pull-secret
     daemonset:
+      serviceAccountName: unused-by-the-old-chart
       tolerations:
         - key: example.com/taint
           operator: Exists
@@ -115,11 +118,15 @@ falcon-sensor:
       postDelete:
         enabled: true
     cleanupOnly: false
+    openshift:
+      sccName: my-node-scc
     gke:
       autopilot: false
 falcon-kac:
   enabled: true
   clusterName: my-cluster
+  openshift:
+    sccName: my-kac-scc
   falcon:
     trace: debug
     tags: "a,b"
@@ -485,6 +492,19 @@ falcon-sensor:
     def test_backend_is_dropped_with_a_warning(self):
         _, _, warnings = migrate("falcon-sensor: {node: {backend: kernel}}")
         self.assertTrue(warned(warnings, "falcon-sensor.node.backend is deprecated"))
+
+    def test_daemonset_service_account_name_is_dropped_with_a_warning(self):
+        # The old chart's schema allowed node.daemonset.serviceAccountName, but no template read it: the DaemonSet
+        # always ran as falcon-sensor.serviceAccount.name. FCG doesn't allow the key.
+        _, fcg, warnings = migrate("falcon-sensor: {node: {enabled: true, daemonset: {serviceAccountName: x, "
+                                   "maxUnavailable: 2}}}")
+        self.assertEqual(plain(fcg["nodeSensor"]["daemonset"]), {"maxUnavailable": 2})
+        self.assertEqual(fcg["nodeSensor"]["serviceAccount"]["name"], "crowdstrike-falcon-sa")
+        self.assertTrue(warned(warnings, "falcon-sensor.node.daemonset.serviceAccountName has been omitted"))
+
+    def test_daemonset_with_only_a_service_account_name_is_dropped(self):
+        _, fcg, _ = migrate("falcon-sensor: {node: {enabled: true, daemonset: {serviceAccountName: x}}}")
+        self.assertNotIn("daemonset", fcg["nodeSensor"])
 
     def test_gke_moves_to_the_top_level_before_node_sensor(self):
         _, fcg, _ = migrate("falcon-sensor: {node: {gke: {autopilot: true, deployAllowListVersion: v1.0.3}}}")
@@ -860,6 +880,20 @@ deployment: {enabled: true}
         _, fcg, _ = self.iar("openshift: {enabled: true, createSCC: false}", "falcon-sensor: {node: {enabled: true}}")
         self.assertEqual(plain(fcg["openshift"]), {"enabled": True, "createSCC": False})
 
+    def test_sensor_and_kac_scc_names_are_renamed(self):
+        # FCG has one SCC name per component, so each chart's sccName gets its own key.
+        _, fcg, _ = self.iar("openshift: {enabled: true, sccName: iar-scc}",
+                             "falcon-sensor: {node: {enabled: true, openshift: {enabled: true, sccName: node-scc}}}\n"
+                             "falcon-kac: {openshift: {enabled: true, sccName: kac-scc}}")
+        self.assertEqual(plain(fcg["openshift"]), {"enabled": True, "nodeSCCName": "node-scc",
+                                                   "cgControllerSCCName": "kac-scc", "iarSCCName": "iar-scc"})
+
+    def test_empty_scc_names_are_dropped(self):
+        # The old charts default sccName to "", so `helm get values --all` always includes it.
+        _, fcg, _ = migrate("falcon-sensor: {node: {enabled: true, openshift: {enabled: true, createSCC: true, sccName: ''}}}\n"
+                            "falcon-kac: {openshift: {enabled: true, sccName: ''}}")
+        self.assertEqual(plain(fcg["openshift"]), {"enabled": True, "createSCC": True})
+
     def test_azure_moves_to_the_top_level(self):
         _, fcg, _ = self.iar("azure: {enabled: true, azureConfig: /etc/azure.json}", "falcon-sensor: {node: {enabled: true}}")
         self.assertEqual(plain(fcg["azure"]), {"enabled": True, "azureConfig": "/etc/azure.json"})
@@ -1026,6 +1060,31 @@ falcon-image-analyzer:
         self.assertIn("    visibility:  # visibility tuning\n", text)
         self.assertIn("    mode: daemonset  # socket mode for containerd\n", text)
         self.assertIn("    iarSCCName: my-scc  # pre-created SCC\n", text)
+
+    def test_renamed_scc_names_keep_their_comments(self):
+        text, _ = migrate_text("""
+falcon-sensor:
+  node:
+    enabled: true
+    openshift:
+      enabled: true
+      sccName: node-scc   # node SCC
+falcon-kac:
+  openshift:
+    sccName: kac-scc   # controller SCC
+""")
+        self.assertIn("    nodeSCCName: node-scc  # node SCC\n", text)
+        self.assertIn("    cgControllerSCCName: kac-scc  # controller SCC\n", text)
+
+    def test_every_carried_comment_has_two_spaces_before_it(self):
+        # ruamel reuses a neighbouring key's comment column unless given one, which left a single space
+        # when comments from different source maps landed next to each other.
+        commented = "\n".join(line + ("   # note" if ":" in line and "- " not in line else "")
+                              for line in FULL_PLATFORM_VALUES.splitlines()) + "\n"
+        text, _ = migrate_text(commented)
+        comments = [line for line in text.splitlines() if line.endswith("# note")]
+        self.assertGreater(len(comments), 100)
+        self.assertEqual([line for line in comments if not re.search(r"\S  # note$", line)], [])
 
     def test_kac_trace_comment_moves_to_the_controller(self):
         text, _ = migrate_text("falcon-sensor:\n  node: {enabled: true}\nfalcon-kac:\n  falcon:\n    trace: debug   # noisy on purpose\n")
@@ -1251,6 +1310,33 @@ class TestChartContract(unittest.TestCase):
         for kind in ("kind: DaemonSet", "kind: Deployment", "kind: ValidatingWebhookConfiguration"):
             self.assertIn(kind, result.stdout)
 
+    @unittest.skipUnless(shutil.which("helm") and (PLATFORM_CHART / "charts").is_dir(),
+                         "helm is not installed, or falcon-platform dependencies aren't built")
+    def test_migrated_values_pass_the_platform_lts_check(self):
+        # falcon-platform 2.x fails on any falcon-kac, falcon-image-analyzer, or falcon-sensor.node.enabled
+        # value, and on falcon-sensor.enabled=true without container.enabled. Migrated output must pass
+        # both, whether the source runs the container sensor or only enables falcon-sensor for node mode.
+        container = load(FULL_PLATFORM_VALUES)
+        container["falcon-sensor"]["container"] = {"enabled": True}
+        node_only = load(FULL_PLATFORM_VALUES)
+        node_only["falcon-sensor"]["container"] = {"enabled": False}
+        # A 1.x release that ran only the node sensor: falcon-kac and falcon-image-analyzer disabled.
+        legacy_node_only = f"global: {{falcon: {{cid: {CID}}}}}\nfalcon-kac: {{enabled: false}}\nfalcon-image-analyzer: {{enabled: false}}\n"
+        cases = (("full", FULL_PLATFORM_VALUES), ("container", dump(container)), ("node only", dump(node_only)),
+                 ("1.x node sensor only", legacy_node_only))
+        for name, values in cases:
+            with self.subTest(name):
+                # No overrides: check the values the CLI writes by default.
+                out, _, _ = migrate(values, fcg_image_tag=TAG)
+                with tempfile.TemporaryDirectory() as tmp:
+                    f = Path(tmp) / "values.yaml"
+                    f.write_text(dump(plain(out)))
+                    result = subprocess.run(
+                        ["helm", "template", "t", str(PLATFORM_CHART), "-n", "falcon-platform", "-f", str(f)],
+                        capture_output=True, text=True,
+                    )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("validate.yaml", result.stderr)
 
 def run_cli(*args, cwd=None, tag=True, repo=True):
     """Run the script in a subprocess. Adds --fcg-image-repo and --fcg-image-tag unless repo=False or
@@ -1828,8 +1914,11 @@ falcon-kac: {webhookPrt: 1}
     def test_every_documented_source_key_is_known(self):
         # Keys in the standalone charts' values.yaml on main must not be reported as typos.
         for chart, path in (("falcon-sensor", ("falcon-sensor",)), ("falcon-kac", ("falcon-kac",))):
-            result = subprocess.run(["git", "show", f"main:helm-charts/{chart}/values.yaml"], cwd=REPO_ROOT,
-                                    capture_output=True, text=True)
+            try:
+                result = subprocess.run(["git", "show", f"main:helm-charts/{chart}/values.yaml"], cwd=REPO_ROOT,
+                                        capture_output=True, text=True)
+            except FileNotFoundError:
+                self.skipTest("git is not installed")
             if result.returncode != 0:
                 self.skipTest("main branch charts are not available")
             keys = set(load(result.stdout))

@@ -3,6 +3,10 @@
 Migrates a `falcon-platform` values file from the legacy `falcon-sensor` + `falcon-kac` +
 `falcon-image-analyzer` schema to the new `falcon-clusterguard` (FCG) schema.
 
+To stay on the sensor LTS components instead, don't migrate: keep your values and pin
+`falcon-platform` to `--version "~1.5"`. See
+[Sensor LTS](/helm-charts/falcon-platform/README.md#sensor-lts) in the falcon-platform README.
+
 ## Requirements
 
 Python 3.8+ and the `ruamel.yaml` library (0.17+):
@@ -11,7 +15,9 @@ Python 3.8+ and the `ruamel.yaml` library (0.17+):
 pip3 install ruamel.yaml
 ```
 
-`helm` must be in your PATH if using the interactive wizard or the `--interactive` flag.
+`helm` is used by the interactive wizard and `--validate`. In file mode, the script also runs
+`helm list -A` against your current kube context to fill in the release name and namespace in the
+next steps it prints. Without helm, or with no matching release, it uses `falcon-platform` for both.
 
 > [!NOTE]
 > There is no default FCG image repository, tag, or digest yet. Pass `--fcg-image-repo` and
@@ -27,8 +33,7 @@ python3 scripts/migration/migrate-to-fcg.py [--interactive | --platform-values F
 
 ### Input modes (mutually exclusive)
 
-**Interactive wizard** — guided prompts discover your release and values automatically.
-Activates when `--interactive` is passed, or when no values flags are given:
+**Interactive wizard** — guided prompts discover your release and values automatically:
 
 ```bash
 python3 scripts/migration/migrate-to-fcg.py --interactive
@@ -73,11 +78,11 @@ invocation), not nested under subchart name prefixes.
 
 ## Interactive wizard
 
-Running the wizard without any flags is the recommended path for most users. It handles
-release discovery and values extraction automatically.
+The wizard is the recommended path for most users. It handles release discovery and values
+extraction automatically.
 
-```
-python3 scripts/migration/migrate-to-fcg.py
+```bash
+python3 scripts/migration/migrate-to-fcg.py --interactive
 ```
 
 ### Step 1 — Locate your existing release
@@ -95,21 +100,27 @@ is generally available, and the wizard asks again until each value is valid.
 
 ### Step 3 — Values source
 
-Either provide a path to an existing values file, or press Enter to extract values from
-the running Helm release:
+Choose where your values come from:
 
-```bash
-helm get values <release> -n <namespace> -o yaml
-```
+1. **Extract from running Helm release** — runs this command against the release from Step 1:
 
-This returns only the values you explicitly set — chart defaults are excluded, keeping
-the migrated output clean.
+   ```bash
+   helm get values <release> -n <namespace> -o yaml
+   ```
+
+   This returns only the values you explicitly set — chart defaults are excluded, keeping
+   the migrated output clean.
+
+2. **Single falcon-platform umbrella values file** — enter the path to the file.
+3. **Separate values files per chart** — enter the paths to your `falcon-sensor`, `falcon-kac`, and
+   `falcon-image-analyzer` values files.
 
 ### Step 4 — Admission control
 
-The wizard reads the current `admissionControl.enabled` value from the loaded values
-(falling back to the old `falcon-kac` default of `true` if not found) and uses it as
-the prompt default. Press Enter to keep the current behavior, or type `true`/`false` to
+The wizard reads the current `admissionControl.enabled` value from the loaded values and uses it as
+the prompt default. If the value isn't set, the default is `true` (the old `falcon-kac` default) when
+`falcon-kac` values were provided, and `false` when they weren't. It's `false` when
+`falcon-kac.enabled` is `false`. Press Enter to keep the default, or type `true`/`false` to
 change it.
 
 > **Note:** The FCG default for `admissionControl.enabled` is `false`, whereas the old
@@ -191,29 +202,36 @@ diff my-values.yaml my-values.fcg-migrated.yaml
 
 **4. Apply the InstallGuardOwner CRD:**
 
-`helm upgrade` doesn't install CRDs, so apply the one FCG adds before you upgrade:
+`helm upgrade` doesn't install CRDs, so apply the one FCG adds before you upgrade. Use the
+`falcon-platform` chart version that you upgrade to:
 
 ```bash
-helm show crds helm-charts/falcon-platform | kubectl apply --server-side -f -
+helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
 ```
 
 **5. Apply to your cluster:**
 
 ```bash
-helm upgrade falcon-platform helm-charts/falcon-platform \
+helm upgrade falcon-platform crowdstrike/falcon-platform \
+  --version <chart-version> \
   -f my-values.fcg-migrated.yaml \
   -n falcon-platform
 ```
+
+Don't add `--reuse-values`. The migrated file already contains all of your settings, and
+`--reuse-values` would bring back the old `falcon-sensor.node`, `falcon-kac`, and
+`falcon-image-analyzer` values. `falcon-platform` 2.0.0 and later fail the upgrade with those values,
+before changing the cluster.
 
 > [!IMPORTANT]
 > Helm won't install FCG over objects that belong to another Helm release. If you installed any of
 > these charts as their own releases, rather than through `falcon-platform`, deal with them first:
 >
-> | Standalone release          | Objects shared with FCG                                                                                                                   | What to do                                 |
-> |:----------------------------|:------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
-> | `falcon-sensor` (node mode) | DaemonSet `falcon-sensor` and ConfigMap `falcon-sensor-config`, if it's in the FCG namespace                                              | Uninstall it. FCG runs the node sensor.    |
-> | `falcon-kac`                | ValidatingWebhookConfiguration `validating.falcon-kac.crowdstrike.com` (cluster-wide), and Service `webhook` if it's in the FCG namespace | Uninstall it. FCG runs admission control.  |
-> | `falcon-image-analyzer`     | Service `iar-agent-service`, if it's in the FCG namespace                                                                                 | Uninstall it. FCG runs the image analyzer. |
+> | Standalone release          | Objects shared with FCG                                                                                                                                                   | What to do                                 |
+> |:----------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
+> | `falcon-sensor` (node mode) | DaemonSet `falcon-sensor` and ConfigMap `falcon-sensor-config`, if it's in the FCG namespace                                                                              | Uninstall it. FCG runs the node sensor.    |
+> | `falcon-kac`                | ValidatingWebhookConfiguration `validating.falcon-kac.crowdstrike.com` (cluster-wide), and Service `webhook` and ConfigMap `falcon-kac-meta` if it's in the FCG namespace | Uninstall it. FCG runs admission control.  |
+> | `falcon-image-analyzer`     | Service `iar-agent-service`, if it's in the FCG namespace                                                                                                                 | Uninstall it. FCG runs the image analyzer. |
 >
 > Uninstall these even when nothing is shared, because a second node sensor, admission webhook, or
 > image analyzer would run alongside FCG's. Their protection stops between the uninstall and the FCG
@@ -230,51 +248,60 @@ helm upgrade falcon-platform helm-charts/falcon-platform \
 > FCG's node sensor then reuses the AID stored on each node. If you let the cleanup run instead,
 > wait until its `*-node-cleanup` pods are gone before you install FCG.
 >
-> Upgrading `falcon-platform` should not need this step: the FCG subchart replaces the old subcharts'
-> objects in the same release. Namespaces labeled `falcon-kac.crowdstrike.com/admission-review=disabled`
+> Upgrading `falcon-platform` doesn't need this step: the upgrade removes the old subcharts' objects and
+> creates FCG's in the same release. Namespaces labeled `falcon-kac.crowdstrike.com/admission-review=disabled`
 > stay excluded from admission control.
 
 ## What the script does
 
 ### Moves
 
-| Source                                                | Destination                                                                  | Notes                                                                                                                                               |
-|-------------------------------------------------------|------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
-| `falcon-sensor.node.*`                                | `falcon-clusterguard.nodeSensor.*`                                           | Copied verbatim, except `clusterName` and `gke.*`, which move to the top level (below)                                                              |
-| `falcon-sensor.node.clusterName`                      | `falcon-clusterguard.clusterName`                                            | Moved to the chart root, shared by all FCG components; takes precedence over kac and image analyzer                                                 |
-| `falcon-sensor.node.gke.*`                            | `falcon-clusterguard.gke.*`                                                  | `autopilot` and the WorkloadAllowlist versions; moved to the chart root                                                                             |
-| `falcon-sensor.serviceAccount.*`                      | `falcon-clusterguard.nodeSensor.serviceAccount.*`                            | Moved under `nodeSensor.`; old name preserved                                                                                                       |
-| `falcon-sensor.falcon.*`                              | `falcon-clusterguard.falcon.*`                                               | Identical structure                                                                                                                                 |
-| `falcon-sensor.falconSecret.*`                        | `falcon-clusterguard.falconSecret.*`                                         | Identical structure                                                                                                                                 |
-| `falcon-sensor.secretsStore.*`                        | `falcon-clusterguard.secretsStore.*`                                         | Sensor takes precedence over kac                                                                                                                    |
-| `falcon-sensor.node.openshift.*`                      | `falcon-clusterguard.openshift.*`                                            | Moved to chart root                                                                                                                                 |
-| `falcon-sensor.node.image.pullSecrets`                | `falcon-clusterguard.image.pullSecret`                                       | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                          |
-| `falcon-sensor.node.image.registryConfigJSON`         | `falcon-clusterguard.image.registryConfigJSON`                               | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                          |
-| `falcon-kac.admissionControl.enabled`                 | `falcon-clusterguard.clusterguardController.admissionControl.enabled`        | Controls VWC + webhook Service; **old default was `true`, new default is `false`** — always written explicitly                                      |
-| `falcon-kac.enabled: false`                           | `falcon-clusterguard.clusterguardController.admissionControl.enabled: false` | KAC wasn't deployed, so the webhook stays off. The clusterguard controller still runs for cluster visibility                                        |
-| `falcon-kac.clusterName`                              | `falcon-clusterguard.clusterName`                                            | Only if the sensor sets no cluster name; a conflict prints a warning                                                                                |
-| `falcon-kac.tolerations`                              | `falcon-clusterguard.clusterguardController.tolerations`                     | Moved under `clusterguardController.`                                                                                                               |
-| `falcon-kac.webhook.*`                                | `falcon-clusterguard.clusterguardController.webhook.*`                       | Moved under `clusterguardController.`                                                                                                               |
-| `falcon-kac.clusterVisibility.*`                      | `falcon-clusterguard.clusterguardController.visibility.*`                    | Moved under `clusterguardController.`                                                                                                               |
-| `falcon-kac.falconSecret.*`                           | `falcon-clusterguard.falconSecret.*`                                         | Sensor value takes precedence                                                                                                                       |
-| `falcon-kac.falcon.*`                                 | `falcon-clusterguard.falcon.*`                                               | Sensor value takes precedence; `trace`, `feature`, and `tags` are handled separately (below)                                                        |
-| `falcon-kac.falcon.trace`/`feature`/`tags`            | `falcon-clusterguard.clusterguardController.falcon.*`                        | Only values that differ from the sensor's (or FCG's default), so the controller keeps them and the node sensor doesn't change                       |
-| `falcon-kac.openshift.*`                              | `falcon-clusterguard.openshift.*`                                            | Merged with sensor openshift; sensor takes precedence                                                                                               |
-| `falcon-kac.image.pullSecrets`                        | `falcon-clusterguard.image.pullSecret`                                       | Only if the sensor sets no image pull auth                                                                                                          |
-| `falcon-image-analyzer.enabled`                       | `falcon-clusterguard.imageAnalyzer.enabled`                                  | `true` unless the source sets `enabled: false`                                                                                                      |
-| `falcon-image-analyzer.daemonset.enabled`             | `falcon-clusterguard.imageAnalyzer.mode`                                     | `daemonset` when `true`; otherwise omitted (FCG defaults to `deployment`)                                                                           |
-| `falcon-image-analyzer.*`                             | `falcon-clusterguard.imageAnalyzer.*`                                        | Pod, scheduling, exclusion, registry, proxy, volume, and certificate settings copied verbatim                                                       |
-| `falcon-image-analyzer.securityContext`               | `falcon-clusterguard.imageAnalyzer.securityContext`                          | DaemonSet mode only — the standalone chart ignores it in Deployment mode                                                                            |
-| `falcon-image-analyzer.azure.*`                       | `falcon-clusterguard.azure.*`                                                | Moved to the chart root                                                                                                                             |
-| `falcon-image-analyzer.gcp.enabled`                   | `falcon-clusterguard.gke.enabled`                                            | `true` only if `gcp.enabled` was `true`; Autopilot alone does not set it                                                                            |
-| `falcon-image-analyzer.crowdstrikeConfig.*`           | `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.*`                      | `clientID`, `clientSecret`, `agentRegion`, `agentMaxConsumerThreads`, `enableKlogs`; `agentRuntime` and `agentRuntimeSocket` in DaemonSet mode only |
-| `falcon-image-analyzer.crowdstrikeConfig.clusterName` | `falcon-clusterguard.clusterName`                                            | Only if sensor and kac set no cluster name; a conflict prints a warning                                                                             |
-| `falcon-image-analyzer.crowdstrikeConfig.cid`         | `falcon-clusterguard.falcon.cid`                                             | Only if neither `falcon.cid` nor `global.falcon.cid` is set                                                                                         |
-| `falcon-image-analyzer.image.pullSecret`              | `falcon-clusterguard.image.pullSecret`                                       | Only if sensor and kac set no image pull auth                                                                                                       |
-| `falcon-image-analyzer.image.registryConfigJSON`      | `falcon-clusterguard.image.registryConfigJSON`                               | Only if sensor and kac set no image pull auth                                                                                                       |
-| `falcon-image-analyzer.openshift.enabled`/`createSCC` | `falcon-clusterguard.openshift.*`                                            | Lowest precedence after sensor and kac                                                                                                              |
-| `falcon-image-analyzer.openshift.sccName`             | `falcon-clusterguard.openshift.iarSCCName`                                   | Renamed                                                                                                                                             |
-| `global.*`                                            | `global.*`                                                                   | Unchanged                                                                                                                                           |
+| Source                                                                                                          | Destination                                                                  | Notes                                                                                                                                                                                                       |
+|-----------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `falcon-sensor.node.*`                                                                                          | `falcon-clusterguard.nodeSensor.*`                                           | `enabled`, `daemonset`, `podAnnotations`, `podLabels`, and `terminationGracePeriod`. The rows below cover `clusterName`, `gke`, `image`, and `openshift`; `backend`, `hooks`, and `cleanupOnly` are dropped |
+| `falcon-sensor.node.daemonset.serviceAccountName`                                                               | —                                                                            | Dropped with a warning. The `falcon-sensor` chart never used it; the node sensor runs as `falcon-sensor.serviceAccount.name`                                                                                |
+| No `falcon-sensor` values, or the node sensor disabled                                                          | `falcon-clusterguard.nodeSensor.enabled: false`                              | Set when there are no `falcon-sensor` values, or `falcon-sensor.enabled` or `falcon-sensor.node.enabled` is `false`, so FCG doesn't deploy a node sensor that wasn't running                                |
+| `falcon-sensor.namespaceOverride`                                                                               | `falcon-clusterguard.namespaceOverride`                                      | Defaults to `falcon-system`                                                                                                                                                                                 |
+| `createComponentNamespaces`                                                                                     | `createComponentNamespaces`                                                  | Unchanged                                                                                                                                                                                                   |
+| `falcon-sensor.node.clusterName`                                                                                | `falcon-clusterguard.clusterName`                                            | Moved to the chart root, shared by all FCG components; takes precedence over kac and image analyzer                                                                                                         |
+| `falcon-sensor.node.gke.*`                                                                                      | `falcon-clusterguard.gke.*`                                                  | `autopilot` and the WorkloadAllowlist versions; moved to the chart root                                                                                                                                     |
+| `falcon-sensor.serviceAccount.*`                                                                                | `falcon-clusterguard.nodeSensor.serviceAccount.*`                            | Moved under `nodeSensor.`; old name preserved                                                                                                                                                               |
+| `falcon-sensor.falcon.*`                                                                                        | `falcon-clusterguard.falcon.*`                                               | Identical structure                                                                                                                                                                                         |
+| `falcon-sensor.falconSecret.*`                                                                                  | `falcon-clusterguard.falconSecret.*`                                         | Identical structure                                                                                                                                                                                         |
+| `falcon-sensor.secretsStore.*`                                                                                  | `falcon-clusterguard.secretsStore.*`                                         | Sensor takes precedence over kac                                                                                                                                                                            |
+| `falcon-sensor.node.openshift.*`                                                                                | `falcon-clusterguard.openshift.*`                                            | Moved to chart root                                                                                                                                                                                         |
+| `falcon-sensor.node.openshift.sccName`                                                                          | `falcon-clusterguard.openshift.nodeSCCName`                                  | Renamed. An empty value, the old default, is dropped                                                                                                                                                        |
+| `falcon-sensor.node.image.pullSecrets`                                                                          | `falcon-clusterguard.image.pullSecret`                                       | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                                                                                  |
+| `falcon-sensor.node.image.registryConfigJSON`                                                                   | `falcon-clusterguard.image.registryConfigJSON`                               | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                                                                                  |
+| `falcon-kac.admissionControl.enabled`                                                                           | `falcon-clusterguard.clusterguardController.admissionControl.enabled`        | Creates the ValidatingWebhookConfiguration; **old default was `true`, new default is `false`** — always written explicitly                                                                                  |
+| `falcon-kac.enabled: false`                                                                                     | `falcon-clusterguard.clusterguardController.admissionControl.enabled: false` | KAC wasn't deployed, so the webhook stays off. The clusterguard controller still runs for cluster visibility                                                                                                |
+| `falcon-kac.clusterName`                                                                                        | `falcon-clusterguard.clusterName`                                            | Only if the sensor sets no cluster name; a conflict prints a warning                                                                                                                                        |
+| `falcon-kac.tolerations`                                                                                        | `falcon-clusterguard.clusterguardController.tolerations`                     | Moved under `clusterguardController.`                                                                                                                                                                       |
+| `falcon-kac.webhookPort`, `watcherPort`, `resourceQuota`                                                        | `falcon-clusterguard.clusterguardController.*`                               | Same key names, moved under `clusterguardController.`                                                                                                                                                       |
+| `falcon-kac.autoCertificateUpdate`, `autoDeploymentUpdate`, `certExpiration`, `domainName`, `tlsVersionMinimum` | `falcon-clusterguard.clusterguardController.*`                               | Same key names, moved under `clusterguardController.`                                                                                                                                                       |
+| `falcon-kac.hostNetwork`, `dnsPolicy`, `affinity`, `annotations`, `labels`, `podAnnotations`, `podLabels`       | `falcon-clusterguard.clusterguardController.*`                               | Same key names, moved under `clusterguardController.`                                                                                                                                                       |
+| `falcon-kac.webhook.*`                                                                                          | `falcon-clusterguard.clusterguardController.webhook.*`                       | Moved under `clusterguardController.`                                                                                                                                                                       |
+| `falcon-kac.clusterVisibility.*`                                                                                | `falcon-clusterguard.clusterguardController.visibility.*`                    | Moved under `clusterguardController.`                                                                                                                                                                       |
+| `falcon-kac.falconSecret.*`                                                                                     | `falcon-clusterguard.falconSecret.*`                                         | Sensor value takes precedence                                                                                                                                                                               |
+| `falcon-kac.falcon.*`                                                                                           | `falcon-clusterguard.falcon.*`                                               | Sensor value takes precedence; `trace`, `feature`, and `tags` are handled separately (below)                                                                                                                |
+| `falcon-kac.falcon.trace`/`feature`/`tags`                                                                      | `falcon-clusterguard.clusterguardController.falcon.*`                        | Only values that differ from the sensor's (or FCG's default), so the controller keeps them and the node sensor doesn't change                                                                               |
+| `falcon-kac.openshift.*`                                                                                        | `falcon-clusterguard.openshift.*`                                            | Merged with sensor openshift; sensor takes precedence                                                                                                                                                       |
+| `falcon-kac.openshift.sccName`                                                                                  | `falcon-clusterguard.openshift.cgControllerSCCName`                          | Renamed. An empty value, the old default, is dropped                                                                                                                                                        |
+| `falcon-kac.image.pullSecrets`                                                                                  | `falcon-clusterguard.image.pullSecret`                                       | Only if the sensor sets no image pull auth                                                                                                                                                                  |
+| `falcon-image-analyzer.enabled`                                                                                 | `falcon-clusterguard.imageAnalyzer.enabled`                                  | `true` unless the source sets `enabled: false`                                                                                                                                                              |
+| `falcon-image-analyzer.daemonset.enabled`                                                                       | `falcon-clusterguard.imageAnalyzer.mode`                                     | `daemonset` when `true`; otherwise omitted (FCG defaults to `deployment`)                                                                                                                                   |
+| `falcon-image-analyzer.*`                                                                                       | `falcon-clusterguard.imageAnalyzer.*`                                        | Pod, scheduling, exclusion, registry, proxy, volume, and certificate settings copied verbatim                                                                                                               |
+| `falcon-image-analyzer.securityContext`                                                                         | `falcon-clusterguard.imageAnalyzer.securityContext`                          | DaemonSet mode only — the standalone chart ignores it in Deployment mode                                                                                                                                    |
+| `falcon-image-analyzer.azure.*`                                                                                 | `falcon-clusterguard.azure.*`                                                | Moved to the chart root                                                                                                                                                                                     |
+| `falcon-image-analyzer.gcp.enabled`                                                                             | `falcon-clusterguard.gke.enabled`                                            | `true` only if `gcp.enabled` was `true`; Autopilot alone does not set it                                                                                                                                    |
+| `falcon-image-analyzer.crowdstrikeConfig.*`                                                                     | `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.*`                      | `clientID`, `clientSecret`, `agentRegion`, `agentMaxConsumerThreads`, `enableKlogs`; `agentRuntime` and `agentRuntimeSocket` in DaemonSet mode only                                                         |
+| `falcon-image-analyzer.crowdstrikeConfig.clusterName`                                                           | `falcon-clusterguard.clusterName`                                            | Only if sensor and kac set no cluster name; a conflict prints a warning                                                                                                                                     |
+| `falcon-image-analyzer.crowdstrikeConfig.cid`                                                                   | `falcon-clusterguard.falcon.cid`                                             | Only if neither `falcon.cid` nor `global.falcon.cid` is set                                                                                                                                                 |
+| `falcon-image-analyzer.image.pullSecret`                                                                        | `falcon-clusterguard.image.pullSecret`                                       | Only if sensor and kac set no image pull auth                                                                                                                                                               |
+| `falcon-image-analyzer.image.registryConfigJSON`                                                                | `falcon-clusterguard.image.registryConfigJSON`                               | Only if sensor and kac set no image pull auth                                                                                                                                                               |
+| `falcon-image-analyzer.openshift.enabled`/`createSCC`                                                           | `falcon-clusterguard.openshift.*`                                            | Lowest precedence after sensor and kac                                                                                                                                                                      |
+| `falcon-image-analyzer.openshift.sccName`                                                                       | `falcon-clusterguard.openshift.iarSCCName`                                   | Renamed                                                                                                                                                                                                     |
+| `global.*`                                                                                                      | `global.*`                                                                   | Unchanged                                                                                                                                                                                                   |
 
 ### Renames
 
@@ -334,7 +361,7 @@ Keys that have no FCG equivalent are dropped with a warning:
 | `falcon-image-analyzer.image.repository`/`tag`/`digest`      | Dropped — the image analyzer runs from the FCG image                                          |
 | `falcon-image-analyzer.secretsStore.*`                       | Dropped — FCG uses one `falcon-clusterguard.secretsStore` for all components                  |
 | `falcon-image-analyzer.crowdstrikeConfig.existingSecret`     | Dropped — add `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, `AGENT_CID` to `falconSecret` instead |
-| `falcon-kac.replicas`                                        | Dropped — FCG runs one clusterguard controller replica                                        |
+| `falcon-kac.replicas`                                        | Dropped without a warning — FCG runs one clusterguard controller replica                      |
 | `falcon-image-analyzer.replicaCount`                         | Dropped — FCG runs one Image Analyzer Deployment replica                                      |
 | `falcon-image-analyzer.crowdstrikeConfig.dockerAPIToken`     | Dropped — FCG has no equivalent                                                               |
 
@@ -465,7 +492,7 @@ Input (`my-values.yaml`):
 ```yaml
 global:
   falcon:
-    cid: YOUR-CID-HERE
+    cid: 1234567890ABCDEF1234567890ABCDEF-12
 
 falcon-sensor:
   enabled: true
@@ -494,6 +521,9 @@ falcon-kac:
 
 falcon-image-analyzer:
   enabled: true
+  crowdstrikeConfig:
+    clientID: "<falcon-api-client-id>"
+    clientSecret: "<falcon-api-client-secret>"
 ```
 
 Run:
@@ -507,7 +537,7 @@ Output:
 ```yaml
 global:
   falcon:
-    cid: YOUR-CID-HERE
+    cid: 1234567890ABCDEF1234567890ABCDEF-12
 
 # falcon-sensor.node is deprecated — replaced by falcon-clusterguard.nodeSensor.*
 # falcon-kac is deprecated — replaced by falcon-clusterguard.clusterguardController.*
@@ -547,6 +577,9 @@ falcon-clusterguard:
 
   imageAnalyzer:
     enabled: true
+    crowdstrikeConfig:
+      clientID: "<falcon-api-client-id>"
+      clientSecret: "<falcon-api-client-secret>"
 ```
 
 ## Running the tests
@@ -560,7 +593,8 @@ interactive wizard, and the next-steps output. They also check the script agains
 - The [Example](#example) output above must match the script's output exactly, so update it when
   the output changes.
 
-Run them from the repository root. They use only the standard library and `ruamel.yaml`:
+Run them from the repository root. They use only the standard library and `ruamel.yaml`. Tests that
+need `helm`, or `git` with the `main` branch, are skipped when it isn't available:
 
 ```bash
 python3 -m unittest discover -s scripts/migration/tests -v

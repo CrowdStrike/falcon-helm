@@ -24,7 +24,7 @@ The node cleanup DaemonSet removes /opt/CrowdStrike from every node. No other FC
 
 3. After the cleanup completes on every node, uninstall this release:
 
-    helm uninstall {{ .Release.Name }} -n {{ $ns }}
+    helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
 
 {{- else }}
 Falcon Cluster Guard has been installed.
@@ -144,7 +144,7 @@ FALCON IMAGE ANALYZER CONFIGURATION
 
 HELM TESTS
   Run the test suite:
-    helm test {{ .Release.Name }} -n {{ include "falcon-clusterguard.namespace" . }}
+    helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 {{- end }}

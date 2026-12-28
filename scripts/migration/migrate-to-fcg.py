@@ -35,6 +35,7 @@ Requirements:
 """
 
 import argparse
+import io
 import json
 import os
 import re
@@ -665,7 +666,14 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
 def migrate(values: dict, warnings: list,
             fcg_image_repo: str = None,
             fcg_image_tag: str = None,
-            fcg_image_digest: str = None) -> dict:
+            fcg_image_digest: str = None,
+            platform: bool = False) -> dict:
+    """Migrate values to falcon-clusterguard.
+
+    platform=True means the values are a falcon-platform 1.x file. falcon-platform 1.x enabled
+    falcon-sensor (node mode) and falcon-kac by default, so a missing block there means the
+    component was running. With individual chart files, a missing file means it wasn't.
+    """
     check_structure(values)
     warnings.extend(unknown_key_warnings(values))
 
@@ -760,6 +768,17 @@ def migrate(values: dict, warnings: list,
         for k in direct_node_keys:
             if k in sensor_node:
                 node[k] = copy_value(sensor_node[k])
+
+        # The old schema allowed node.daemonset.serviceAccountName, but no template read it: the DaemonSet ran as
+        # falcon-sensor.serviceAccount.name, which maps to nodeSensor.serviceAccount below. FCG rejects the key.
+        if isinstance(node.get("daemonset"), dict) and "serviceAccountName" in node["daemonset"]:
+            del node["daemonset"]["serviceAccountName"]
+            if not node["daemonset"]:
+                del node["daemonset"]
+            warnings.append(
+                "falcon-sensor.node.daemonset.serviceAccountName has been omitted — the falcon-sensor chart never "
+                "used it. The node sensor ServiceAccount comes from falcon-sensor.serviceAccount.name."
+            )
 
         # FCG has no Helm uninstall hook: node cleanup now requires a separate release with a top-level cleanupOnly option.
         for k in ("hooks", "cleanupOnly"):
@@ -943,11 +962,18 @@ def migrate(values: dict, warnings: list,
     if any(v for v in merged_csi.values() if v):
         fcg["secretsStore"] = merged_csi
 
-    # openshift — prefer sensor value; fall back to kac (both map to fcg root)
-    sensor_os = get_nested(sensor, "node", "openshift") or {}
-    kac_os = (values.get("falcon-kac") or {}).get("openshift") or {}
-    merged_os = copy_value(kac_os)
+    # openshift — prefer sensor value; fall back to kac (both map to fcg root). Each chart's
+    # sccName becomes its own FCG key; an empty sccName (the old default) is dropped.
+    sensor_os = copy_value(get_nested(sensor, "node", "openshift") or {})
+    kac_os = copy_value((values.get("falcon-kac") or {}).get("openshift") or {})
+    scc_names = CommentedMap()
+    for source, new_key in ((sensor_os, "nodeSCCName"), (kac_os, "cgControllerSCCName")):
+        scc_name = source.pop("sccName", None)
+        if scc_name:
+            scc_names[new_key] = scc_name
+    merged_os = kac_os
     merged_os.update({k: v for k, v in sensor_os.items() if v is not None})
+    merged_os.update(scc_names)
     if merged_os.get("enabled") or merged_os.get("createSCC") is False:
         fcg["openshift"] = merged_os
 
@@ -1033,9 +1059,11 @@ COMMENT_RULES = [
     (("falcon-sensor", "node", "clusterName"), [F + ("clusterName",)], False),
     (("falcon-sensor", "node", "gke"), [F + ("gke",)], False),
     (("falcon-sensor", "node", "openshift"), [F + ("openshift",)], False),
+    (("falcon-sensor", "node", "openshift", "sccName"), [F + ("openshift", "nodeSCCName")], False),
     (("falcon-sensor", "node", "backend"), [], False),
     (("falcon-sensor", "node", "hooks"), [], False),
     (("falcon-sensor", "node", "cleanupOnly"), [], False),
+    (("falcon-sensor", "node", "daemonset", "serviceAccountName"), [], False),
     (("falcon-sensor", "node", "image"), [F + ("image",)], False),
     (("falcon-sensor", "node", "image", "pullSecrets"), [F + ("image", "pullSecret")], False),
     (("falcon-sensor", "namespaceOverride"), [F + ("namespaceOverride",), ("falcon-sensor", "namespaceOverride")], False),
@@ -1056,6 +1084,8 @@ COMMENT_RULES = [
     (("falcon-kac", old), [CTRL + ("resources", new)], False) for old, (new, _) in RESOURCE_RENAMES.items()
 ] + [
     (("falcon-kac", k), [F + (k,)], False) for k in ("falcon", "falconSecret", "secretsStore", "openshift")
+] + [
+    (("falcon-kac", "openshift", "sccName"), [F + ("openshift", "cgControllerSCCName")], False),
 ] + [
     (("falcon-kac", "falcon", k), [CTRL + ("falcon", k), F + ("falcon", k)], False) for k in COMPONENT_FALCON_KEYS
 ] + [
@@ -1217,7 +1247,7 @@ def _add_before(parent, key, comments, indent):
     entry[1].extend(CommentToken(c + "\n", CommentMark(indent)) for c in comments if c not in existing)
 
 
-def _add_eol(parent, key, comment):
+def _add_eol(parent, key, comment, column=None):
     entry = parent.ca.items.get(key) or []
     index = 0 if isinstance(parent, CommentedSeq) else 2
     current = entry[index] if len(entry) > index else None
@@ -1225,7 +1255,24 @@ def _add_eol(parent, key, comment):
     if comment in current:
         return
     text = f"{current} — {comment.lstrip('#').strip()}" if current else comment
-    parent.yaml_add_eol_comment(text, key=key)
+    parent.yaml_add_eol_comment(text, key=key, column=column)
+
+
+def _eol_column(parent, key, indent):
+    """Column two spaces after a mapping entry's `key: value` text.
+
+    Without it, ruamel reuses a neighboring key's comment column, which can leave a single space
+    when comments from different source maps land side by side.
+    """
+    if not isinstance(parent, CommentedMap):
+        return None
+    value = parent[key]
+    if isinstance(value, (dict, list)) and value:
+        return indent + len(f"{key}:") + 2
+    # A scalar, or an empty map or list, which is written inline after the key.
+    buf = io.StringIO()
+    make_yaml().dump({key: value}, buf)
+    return indent + len(buf.getvalue().splitlines()[0]) + 2
 
 
 def comment_sources(values):
@@ -1275,7 +1322,7 @@ def carry_comments(sources, out, warnings):
                 if note["before"]:
                     _add_before(parent, dst[-1], note["before"], _output_indent(out, dst))
                 if note["eol"]:
-                    _add_eol(parent, dst[-1], note["eol"])
+                    _add_eol(parent, dst[-1], note["eol"], _eol_column(parent, dst[-1], _output_indent(out, dst)))
                 placed = True
             if not placed:
                 unplaced += [(".".join(map(str, path)), t) for t in texts]

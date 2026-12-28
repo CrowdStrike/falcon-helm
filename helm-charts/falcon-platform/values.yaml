@@ -10,7 +10,7 @@ createComponentNamespaces: false
 # Global configuration shared across all Falcon components
 global:
   # Must be updated for every falcon-platform chart version.
-  helmChart: "falcon-platform-1.5.1"
+  helmChart: "falcon-platform-2.0.0"
   # Falcon Customer ID (CID) - required for all components if not using falconSecret
   falcon:
     cid:
@@ -88,7 +88,8 @@ falcon-clusterguard:
 
 # Falcon Sensor - Container sensor only
 # Set enabled: true ONLY when using container sensor (container.enabled: true).
-# falcon-sensor.node is deprecated — the node daemonset sensor is now part of falcon-clusterguard.
+# Node mode isn't supported: falcon-clusterguard deploys the node sensor. For the sensor LTS
+# components (falcon-sensor node mode, falcon-kac, falcon-image-analyzer), use falcon-platform 1.5.x.
 falcon-sensor:
   enabled: false
   namespaceOverride: falcon-system

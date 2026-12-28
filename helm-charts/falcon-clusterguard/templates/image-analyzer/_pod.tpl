@@ -179,7 +179,7 @@ spec:
         driver: secrets-store.csi.k8s.io
         readOnly: true
         volumeAttributes:
-          secretProviderClass: {{ include "falcon-clusterguard.iarName" . }}-csi
+          secretProviderClass: {{ include "falcon-clusterguard.iarSecretProviderClassName" . }}
     {{- end }}
     - name: {{ include "falcon-clusterguard.iarName" . }}-tls-certs
       secret:

@@ -16,6 +16,10 @@ built around a single container image.
 - [Dependencies](#dependencies)
   - [Helm Chart Support for FCG Versions](#helm-chart-support-for-fcg-versions)
 - [Installation](#installation)
+  - [Add the CrowdStrike Falcon Helm repository](#add-the-crowdstrike-falcon-helm-repository)
+  - [Minimal install](#minimal-install-node-sensor--clusterguard-controller)
+  - [Full install](#full-install-node-sensor--clusterguard-controller--admission-control)
+  - [Deploying with `helm template`](#deploying-with-helm-template)
 - [Image Configuration](#image-configuration)
 - [Cluster Name](#cluster-name)
 - [Falcon Configuration Options](#falcon-configuration-options)
@@ -55,6 +59,9 @@ built around a single container image.
   - [Image Analyzer Options](#image-analyzer-options)
 - [Network Requirements](#network-requirements)
 - [OpenShift Compatibility](#openshift-compatibility)
+  - [Security Context Constraints](#security-context-constraints)
+  - [OpenShift Values](#openshift-values)
+  - [Installing on OpenShift](#installing-on-openshift)
 - [Uninstall Helm Chart](#uninstall-helm-chart)
   - [Delete the Custom Resource Definitions](#delete-the-custom-resource-definitions)
   - [Objects Left After Uninstall](#objects-left-after-uninstall)
@@ -62,16 +69,18 @@ built around a single container image.
 - [Troubleshooting](#troubleshooting)
   - [`no matches for kind "InstallGuardOwner"`](#no-matches-for-kind-installguardowner)
   - [Node Sensor Cleanup Does Not Complete](#node-sensor-cleanup-does-not-complete)
+  - [Admission Webhook Not Receiving Requests](#admission-webhook-not-receiving-requests)
+  - [Image Analyzer Not Starting](#image-analyzer-not-starting)
   - [Upgrade Errors](#upgrade-errors)
 - [Chart Layout](#chart-layout)
 
 ## What is FCG?
 
-FCG replaces the separate `falcon-sensor` (node-only) and `falcon-kac` charts with a
+FCG replaces the separate `falcon-sensor` (node-only), `falcon-kac`, and `falcon-image-analyzer` charts with a
 unified installer built around a single container image. FCG provides:
 
 - **Node-level protection**: eBPF/kernel-based sensor deployed as a DaemonSet on every cluster node
-- **Cluster Guard controller**: central gRPC metadata service that supplies Kubernetes context to node sensors, eliminating the scalability bottleneck of each sensor querying the API server directly
+- **Cluster Guard controller**: central gRPC metadata service that supplies Kubernetes context to node sensors
 - **Admission control**: optional ValidatingWebhookConfiguration that inspects Kubernetes API requests
 - **Resource visibility**: periodic snapshots + live event watchers for cluster-wide resource discovery
 - **Image assessment** (optional): a Falcon Image Analyzer (IAR) Deployment that assesses the container images running in the cluster. Disabled by default; see [Image Analyzer Configuration](#image-analyzer-configuration)
@@ -110,11 +119,11 @@ python3 scripts/migration/migrate-to-fcg.py --interactive
 > Helm won't install FCG over objects that belong to another Helm release. If you installed any of
 > these charts as their own releases, rather than through `falcon-platform`, deal with them first:
 >
-> | Standalone release          | Objects shared with FCG                                                                                                                   | What to do                                 |
-> |:----------------------------|:------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
-> | `falcon-sensor` (node mode) | DaemonSet `falcon-sensor` and ConfigMap `falcon-sensor-config`, if it's in the FCG namespace                                              | Uninstall it. FCG runs the node sensor.    |
-> | `falcon-kac`                | ValidatingWebhookConfiguration `validating.falcon-kac.crowdstrike.com` (cluster-wide), and Service `webhook` if it's in the FCG namespace | Uninstall it. FCG runs admission control.  |
-> | `falcon-image-analyzer`     | Service `iar-agent-service`, if it's in the FCG namespace                                                                                 | Uninstall it. FCG runs the image analyzer. |
+> | Standalone release          | Objects shared with FCG                                                                                                                                                   | What to do                                 |
+> |:----------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
+> | `falcon-sensor` (node mode) | DaemonSet `falcon-sensor` and ConfigMap `falcon-sensor-config`, if it's in the FCG namespace                                                                              | Uninstall it. FCG runs the node sensor.    |
+> | `falcon-kac`                | ValidatingWebhookConfiguration `validating.falcon-kac.crowdstrike.com` (cluster-wide), and Service `webhook` and ConfigMap `falcon-kac-meta` if it's in the FCG namespace | Uninstall it. FCG runs admission control.  |
+> | `falcon-image-analyzer`     | Service `iar-agent-service`, if it's in the FCG namespace                                                                                                                 | Uninstall it. FCG runs the image analyzer. |
 >
 > Uninstall these even when nothing is shared, because a second node sensor, admission webhook, or
 > image analyzer would run alongside FCG's.
@@ -153,8 +162,8 @@ Key differences from non-fcg charts:
 | Container sidecar sensor                       | Supported (`container.enabled=true`)               | Not supported — use `falcon-sensor`                            |
 | gRPC metadata service                          | Not available                                      | Built-in (always enabled)                                      |
 | Controller Deployment name                     | `falcon-kac` (`<nameOverride>`)                    | `falcon-clusterguard-controller` (`<nameOverride>-controller`) |
-| Controller pod `app` label                     | `falcon-kac`                                       | `falcon-clusterguard`                                          |
-| Controller `app.kubernetes.io/component` label | `kac`                                              | `clusterguard`                                                 |
+| Controller pod `app` label                     | `falcon-kac`                                       | `falcon-clusterguard-controller`                               |
+| Controller `app.kubernetes.io/component` label | `kac`                                              | `fcg-controller`                                               |
 
 ## Kubernetes Cluster Compatibility
 
@@ -264,13 +273,13 @@ Without the CRD, `kubectl apply` fails with
 
 ## Image Configuration
 
-A single FCG container image is used by both the node sensor DaemonSet and the clusterguard
-controller Deployment.
+A single FCG container image is used by the node sensor, the clusterguard controller, and the image
+analyzer. These values apply to all three.
 
 | Parameter                  | Description                                                                                                          |
 |:---------------------------|:---------------------------------------------------------------------------------------------------------------------|
 | `image.repository`         | FCG container image repository (Default: `registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard`) |
-| `image.tag`                | Image tag. Prefer `image.digest` for immutability. (Default: `8.14.0-XXXXX-1`)                                       |
+| `image.tag`                | Image tag. Prefer `image.digest` for immutability. (Default: `8.14.0-1303-1`)                                        |
 | `image.digest`             | Image digest (`sha256:...`). Overrides `image.tag` when set.                                                         |
 | `image.pullPolicy`         | Kubernetes image pull policy (Default: `Always`)                                                                     |
 | `image.pullSecret`         | Name of an existing docker-registry Secret                                                                           |
@@ -292,26 +301,26 @@ The following table lists the Falcon sensor options shared by both the node sens
 the clusterguard controller. These are passed to `falconctl` as `FALCONCTL_OPT_*` environment
 variables in both the node and clusterguard controller ConfigMaps. To set `falcon.trace`,
 `falcon.feature`, or `falcon.tags` differently for one of them, see
-[Per-Component Falcon Options](#per-component-falcon-options). The image analyzer does not use
-these options.
+[Per-Component Falcon Options](#per-component-falcon-options). The image analyzer uses only
+`falcon.cid`, when its credentials are set in values.
 
 > [!NOTE]
 > `falcon.cid` and `falcon.provisioning_token` are handled separately via the
 > `falconSecret` mechanism and are not written as plain `FALCONCTL_OPT_*` env vars
 > when `falconSecret.enabled=true`.
 
-| Parameter                   | Description                                                                       | Default |
-|:----------------------------|:----------------------------------------------------------------------------------|:--------|
-| `falcon.cid`                | CrowdStrike Customer ID (CID). Required unless `falconSecret.enabled=true`.       | None    |
-| `falcon.cloud`              | CrowdStrike cloud region (`us-1`, `us-2`, `us-3`, `eu-1`, `us-gov-1`, `us-gov-2`) | None    |
-| `falcon.apd`                | App Proxy Disable (APD)                                                           | None    |
-| `falcon.aph`                | App Proxy Hostname (APH)                                                          | None    |
-| `falcon.app`                | App Proxy Port (APP)                                                              | None    |
-| `falcon.trace`              | Set trace level (`none`, `err`, `warn`, `info`, `debug`)                          | `none`  |
-| `falcon.feature`            | Sensor feature options                                                            | None    |
-| `falcon.billing`            | Billing mode (`default` or `metered`)                                             | None    |
-| `falcon.tags`               | Comma-separated list of tags for sensor grouping                                  | None    |
-| `falcon.provisioning_token` | Provisioning token value. Not supported when `falconSecret.enabled=true`.         | None    |
+| Parameter                   | Description                                                                                         | Default |
+|:----------------------------|:----------------------------------------------------------------------------------------------------|:--------|
+| `falcon.cid`                | CrowdStrike Customer ID (CID). Required unless the CID comes from `falconSecret` or `secretsStore`. | None    |
+| `falcon.cloud`              | CrowdStrike cloud region (`us-1`, `us-2`, `us-3`, `eu-1`, `us-gov-1`, `us-gov-2`)                   | None    |
+| `falcon.apd`                | App Proxy Disable (APD)                                                                             | None    |
+| `falcon.aph`                | App Proxy Hostname (APH)                                                                            | None    |
+| `falcon.app`                | App Proxy Port (APP)                                                                                | None    |
+| `falcon.trace`              | Set trace level (`none`, `err`, `warn`, `info`, `debug`)                                            | `none`  |
+| `falcon.feature`            | Sensor feature options                                                                              | None    |
+| `falcon.billing`            | Billing mode (`default` or `metered`)                                                               | None    |
+| `falcon.tags`               | Comma-separated list of tags for sensor grouping                                                    | None    |
+| `falcon.provisioning_token` | Provisioning token value. Not supported when `falconSecret.enabled=true`.                           | None    |
 
 ### Per-Component Falcon Options
 
@@ -390,7 +399,7 @@ helm install falcon-clusterguard crowdstrike/falcon-clusterguard \
 
 | Parameter                 | Description                                                                                                                                                                                 | Default |
 |:--------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:--------|
-| `falconSecret.enabled`    | Use an existing Kubernetes secret for sensitive Falcon values. Must be `true` when `falcon.cid` is not set.                                                                                 | `false` |
+| `falconSecret.enabled`    | Use an existing Kubernetes secret for sensitive Falcon values. Set to `true` when the CID is in an existing secret.                                                                         | `false` |
 | `falconSecret.secretName` | Name of the secret. Must be in the same namespace as FCG and must contain `FALCONCTL_OPT_CID`, plus `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and `AGENT_CID` when `imageAnalyzer.enabled`. | None    |
 
 > [!NOTE]
@@ -452,7 +461,7 @@ The following must be installed and configured on your AKS cluster before enabli
 - A user-assigned managed identity with `Key Vault Secrets User` role on the vault
 - A federated credential binding the managed identity to **each** FCG ServiceAccount that mounts secrets:
   the node sensor (`nodeSensor.serviceAccount.name`), the clusterguard controller (`clusterguardController.serviceAccount.name`),
-  and, when enabled, the image analyzer (`imageAnalyzer.serviceAccount.name`, default `<release-fullname>-iar`).
+  and, when enabled, the image analyzer (`imageAnalyzer.serviceAccount.name`, default `falcon-clusterguard-iar-sa`).
   All of them are in the FCG namespace.
 
 #### Required secrets in Azure Key Vault
@@ -514,15 +523,28 @@ level of the values and apply wherever they are relevant across FCG.
 |:------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-----------------------------|
 | `gke.enabled`                 | Set on GKE clusters (Standard or Autopilot). Adds `system-node-critical` to the clusterguard ResourceQuota scope and, when the Image Analyzer is enabled, an init container that waits for the GKE metadata server (needed with Workload Identity). | `false`                      |
 | `gke.autopilot`               | Set on GKE Autopilot clusters. Applies Autopilot resource defaults to the node sensor DaemonSets and creates their PriorityClass. See [GKE Autopilot Configuration](#gke-autopilot-configuration).                                                  | `false`                      |
-| `gke.deployAllowListVersion`  | GKE Autopilot WorkloadAllowlist version for the node sensor DaemonSet, in `vX.Y.Z` form. Required when `gke.autopilot=true`. Adds the `cloud.google.com/matching-allowlist` annotation.                                                             | `""`                         |
+| `gke.deployAllowListVersion`  | GKE Autopilot WorkloadAllowlist version for the node sensor DaemonSet, in `vX.Y.Z` form. Required when `gke.autopilot=true`. Adds the `cloud.google.com/matching-allowlist` pod label.                                                              | `""`                         |
 | `gke.cleanupAllowListVersion` | GKE Autopilot WorkloadAllowlist version for the node sensor cleanup DaemonSet, in `vX.Y.Z` form. Required when `gke.autopilot=true`.                                                                                                                | `""`                         |
 | `azure.enabled`               | Mount the node's Azure config file into the Image Analyzer pod for registry authentication on AKS without a pull token. On OpenShift, the Image Analyzer SCC also allows `hostPath` volumes.                                                        | `false`                      |
 | `azure.azureConfig`           | Path to the Azure config file on worker nodes                                                                                                                                                                                                       | `/etc/kubernetes/azure.json` |
 
+GKE Standard:
+
 ```yaml
 gke:
   enabled: true
-  autopilot: true   # GKE Autopilot only
+```
+
+GKE Autopilot also needs the WorkloadAllowlist versions. Set them to the versions in your cluster;
+see [GKE Autopilot Configuration](#gke-autopilot-configuration):
+
+```yaml
+# TODO: Make sure allow list versions are correct for GA.
+gke:
+  enabled: true
+  autopilot: true
+  deployAllowListVersion: v1.0.1
+  cleanupAllowListVersion: v1.0.0
 ```
 
 ## Certificate Management
@@ -562,7 +584,8 @@ the same way.
 
 By default, Helm generates a self-signed CA and certificates on install, and again on every
 `helm upgrade` while `autoCertificateUpdate=true`. The clusterguard controller restarts on upgrade
-(`clusterguardController.autoDeploymentUpdate`), so it picks up its new certificates.
+(`clusterguardController.autoDeploymentUpdate`), so it picks up its new certificates. The node sensor and
+image analyzer pods don't restart when their certificates change.
 
 Set `autoCertificateUpdate=false` to keep certificates across upgrades. Each set of certificates is
 reused only if all of its Secrets still exist; if any of them is missing, that whole set is
@@ -642,8 +665,9 @@ imageAnalyzer:
       memory: 2Gi
 ```
 
-Values in the example are starting points. The node sensor requires at least 250m CPU and 512Mi memory when requests are
-set. A CPU limit is not recommended for the node sensor. GKE Autopilot applies its own resource defaults.
+Values in the example are starting points. When you set node sensor requests or limits, each must be at least 250m CPU
+and 512Mi memory. A CPU limit is not recommended for the node sensor. With `gke.autopilot=true`, the chart sets the node
+sensor to 750m CPU, 1.5Gi memory, and 100Mi ephemeral storage unless you set your own values.
 
 Each node must have capacity for the node sensor requests. Before you add or increase requests, confirm that every node
 has the free capacity.
@@ -743,25 +767,25 @@ In automated testing environments, set `testing.labelNamespace: true` to apply t
 
 The following table lists the configurable parameters for the FCG node sensor DaemonSet.
 
-| Parameter                                  | Description                                                                                                                  | Default                                          |
-|:-------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------|
-| `nodeSensor.enabled`                       | Enable the node sensor DaemonSet                                                                                             | `true`                                           |
-| `nodeSensor.serviceAccount.name`           | Name of the Kubernetes ServiceAccount used by the node sensor DaemonSet and cleanup DaemonSet                                | `falcon-node-sensor-sa`                          |
-| `nodeSensor.serviceAccount.annotations`    | Annotations applied to the ServiceAccount (e.g., for IRSA or Workload Identity)                                              | `{}`                                             |
-| `nodeSensor.daemonset.annotations`         | Annotations applied to the DaemonSet resource                                                                                | `{}`                                             |
-| `nodeSensor.daemonset.labels`              | Additional labels applied to the DaemonSet resource                                                                          | `{}`                                             |
-| `nodeSensor.daemonset.podAnnotationKey`    | Annotation key used to control per-pod/per-node sensor injection                                                             | `sensor.falcon-system.crowdstrike.com/injection` |
-| `nodeSensor.daemonset.priorityClassCreate` | Create a PriorityClass for the node sensor pods. See [Pod Scheduling](#pod-scheduling).                                      | `false`                                          |
-| `nodeSensor.daemonset.priorityClassName`   | Assign an existing PriorityClass name to node sensor pods                                                                    | `""`                                             |
-| `nodeSensor.daemonset.priorityClassValue`  | Priority value when `priorityClassCreate` is true                                                                            | `1000000000`                                     |
-| `nodeSensor.daemonset.tolerations`         | Pod tolerations for node scheduling. Defaults include master, control-plane, and Azure spot nodes.                           | See `values.yaml`                                |
-| `nodeSensor.daemonset.nodeAffinity`        | Node affinity rules for the DaemonSet                                                                                        | `{}`                                             |
+| Parameter                                  | Description                                                                                                                                                                                                                                  | Default                                          |
+|:-------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------|
+| `nodeSensor.enabled`                       | Enable the node sensor DaemonSet                                                                                                                                                                                                             | `true`                                           |
+| `nodeSensor.serviceAccount.name`           | Name of the Kubernetes ServiceAccount used by the node sensor DaemonSet. The `cleanupOnly` DaemonSet uses `<name>-node-cleanup`.                                                                                                             | `falcon-node-sensor-sa`                          |
+| `nodeSensor.serviceAccount.annotations`    | Annotations applied to the ServiceAccount (e.g., for IRSA or Workload Identity)                                                                                                                                                              | `{}`                                             |
+| `nodeSensor.daemonset.annotations`         | Annotations applied to the DaemonSet resource                                                                                                                                                                                                | `{}`                                             |
+| `nodeSensor.daemonset.labels`              | Additional labels applied to the DaemonSet resource                                                                                                                                                                                          | `{}`                                             |
+| `nodeSensor.daemonset.podAnnotationKey`    | Annotation key used to control per-pod/per-node sensor injection                                                                                                                                                                             | `sensor.falcon-system.crowdstrike.com/injection` |
+| `nodeSensor.daemonset.priorityClassCreate` | Create a PriorityClass for the node sensor pods. See [Pod Scheduling](#pod-scheduling).                                                                                                                                                      | `false`                                          |
+| `nodeSensor.daemonset.priorityClassName`   | Assign an existing PriorityClass name to node sensor pods                                                                                                                                                                                    | `""`                                             |
+| `nodeSensor.daemonset.priorityClassValue`  | Priority value when `priorityClassCreate` is true                                                                                                                                                                                            | `1000000000`                                     |
+| `nodeSensor.daemonset.tolerations`         | Pod tolerations for node scheduling. Defaults include master, control-plane, and Azure spot nodes.                                                                                                                                           | See `values.yaml`                                |
+| `nodeSensor.daemonset.nodeAffinity`        | Node affinity rules for the DaemonSet                                                                                                                                                                                                        | `{}`                                             |
 | `nodeSensor.daemonset.resources`           | CPU and memory resource requests and limits. Minimum: 250m CPU, 512Mi memory. A CPU limit is not recommended, because the sensor is throttled when it reaches it; GKE Autopilot requires one. GKE Autopilot default: 750m CPU, 1.5Gi memory. | None                                             |
-| `nodeSensor.daemonset.updateStrategy`      | DaemonSet update strategy                                                                                                    | `RollingUpdate`                                  |
-| `nodeSensor.daemonset.maxUnavailable`      | Maximum number of unavailable nodes during a rolling update                                                                  | `1`                                              |
-| `nodeSensor.podAnnotations`                | Annotations applied to node sensor pods                                                                                      | `{}`                                             |
-| `nodeSensor.podLabels`                     | Additional labels applied to node sensor pods. Note: may affect WorkloadAllowlists on GKE Autopilot.                         | `{}`                                             |
-| `nodeSensor.terminationGracePeriod`        | Seconds to wait for node sensor pods to stop gracefully                                                                      | `60`                                             |
+| `nodeSensor.daemonset.updateStrategy`      | DaemonSet update strategy                                                                                                                                                                                                                    | `RollingUpdate`                                  |
+| `nodeSensor.daemonset.maxUnavailable`      | Maximum number of unavailable nodes during a rolling update                                                                                                                                                                                  | `1`                                              |
+| `nodeSensor.podAnnotations`                | Annotations applied to node sensor pods                                                                                                                                                                                                      | `{}`                                             |
+| `nodeSensor.podLabels`                     | Additional labels applied to node sensor pods. Note: may affect WorkloadAllowlists on GKE Autopilot.                                                                                                                                         | `{}`                                             |
+| `nodeSensor.terminationGracePeriod`        | Seconds to wait for node sensor pods to stop gracefully                                                                                                                                                                                      | `60`                                             |
 
 GKE and GKE Autopilot settings (`gke.*`) are in [Cloud Provider Configuration](#cloud-provider-configuration).
 
@@ -789,9 +813,12 @@ nodeSensor:
       port: 48080
 ```
 
+To enable the proxy on an existing release, upgrade with your values file and the proxy values:
+
 ```bash
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
   -n falcon-system \
+  -f falcon-clusterguard-values.yaml \
   --set nodeSensor.guardian.proxy.enabled=true \
   --set nodeSensor.guardian.proxy.port=48080
 ```
@@ -934,32 +961,32 @@ existing Secret works after you migrate. Use `falcon-clusterguard-secret` for ne
 
 FCG has two independent feature gates for the clusterguard controller:
 
-- **`clusterguardController.admissionControl.enabled`**: controls only the ValidatingWebhookConfiguration and webhook Service. The clusterguard controller runs in visibility-only mode by default.
+- **`clusterguardController.admissionControl.enabled`**: creates the ValidatingWebhookConfiguration. The webhook Service exists either way, because the install guard webhook also uses it. The clusterguard controller runs in visibility-only mode by default.
 - **`imageAnalyzer.enabled`**: deploys the image analyzer alongside the clusterguard controller for image assessment. This is disabled by default. See [Image Analyzer Configuration](#image-analyzer-configuration).
 
 > **Important:** The FCG default for `clusterguardController.admissionControl.enabled` is `false`, whereas
 > the old `falcon-kac` default was `true`. If you are migrating from `falcon-kac`, you must
 > explicitly set `clusterguardController.admissionControl.enabled=true` to preserve admission control behavior.
 
-| Parameter                                           | Description                                                                                                                                           | Default                       |
-|:----------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------|
-| `clusterguardController.admissionControl.enabled`   | Enable the ValidatingWebhookConfiguration and webhook Service.                                                                                        | `false`                       |
-| `clusterguardController.serviceAccount.name`        | Name of the Kubernetes ServiceAccount used by the clusterguard controller Deployment                                                                  | `falcon-cg-controller-sa`     |
-| `clusterguardController.serviceAccount.annotations` | Annotations applied to the clusterguard controller ServiceAccount (e.g., for IRSA or Workload Identity)                                               | `{}`                          |
-| `clusterguardController.resourceQuota.pods`         | Maximum pods allowed by the ResourceQuota scoped to the `system-cluster-critical` PriorityClass (plus `system-node-critical` when `gke.enabled=true`) | `2`                           |
-| `clusterguardController.hostNetwork`                | Run clusterguard controller in host network mode. Required when a custom CNI prevents control plane nodes from communicating directly with pods.      | `false`                       |
-| `clusterguardController.webhookPort`                | HTTPS port on which the validating webhook backend listens                                                                                            | `4443`                        |
-| `clusterguardController.watcherPort`                | HTTP port on which the resource watcher listens (internal)                                                                                            | `4080`                        |
-| `clusterguardController.dnsPolicy`                  | Pod DNS policy. Defaults to `ClusterFirstWithHostNet` when `hostNetwork=true`; otherwise follows cluster default.                                     | None                          |
-| `clusterguardController.domainName`                 | Custom DNS domain suffix for in-cluster service resolution (e.g., `testing.io` if `svc.testing.io` is required).                                      | None                          |
-| `clusterguardController.tlsVersionMinimum`          | Minimum TLS version accepted by the webhook (`TLS1.2` or `TLS1.3`)                                                                                    | None                          |
-| `clusterguardController.autoDeploymentUpdate`       | Roll out a new Deployment automatically on `helm upgrade`                                                                                             | `true`                        |
-| `clusterguardController.annotations`                | Annotations applied to the clusterguard controller Deployment resource                                                                                | `{}`                          |
-| `clusterguardController.labels`                     | Additional labels applied to the clusterguard controller Deployment resource                                                                          | `{}`                          |
-| `clusterguardController.podAnnotations`             | Annotations applied to clusterguard controller pods                                                                                                   | `{}`                          |
-| `clusterguardController.podLabels`                  | Additional labels applied to clusterguard controller pods                                                                                             | `{}`                          |
-| `clusterguardController.tolerations`                | Pod tolerations for node scheduling                                                                                                                   | `[]`                          |
-| `clusterguardController.affinity`                   | Pod affinity/anti-affinity rules. Defaults to require `amd64` or `arm64` node architecture.                                                           | `nodeAffinity` (amd64, arm64) |
+| Parameter                                           | Description                                                                                                                                           | Default                             |
+|:----------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------|:------------------------------------|
+| `clusterguardController.admissionControl.enabled`   | Create the ValidatingWebhookConfiguration. Also selects the `falcon-client` resources; see [Resource Limits](#resource-limits).                       | `false`                             |
+| `clusterguardController.serviceAccount.name`        | Name of the Kubernetes ServiceAccount used by the clusterguard controller Deployment                                                                  | `falcon-clusterguard-controller-sa` |
+| `clusterguardController.serviceAccount.annotations` | Annotations applied to the clusterguard controller ServiceAccount (e.g., for IRSA or Workload Identity)                                               | `{}`                                |
+| `clusterguardController.resourceQuota.pods`         | Maximum pods allowed by the ResourceQuota scoped to the `system-cluster-critical` PriorityClass (plus `system-node-critical` when `gke.enabled=true`) | `2`                                 |
+| `clusterguardController.hostNetwork`                | Run clusterguard controller in host network mode. Required when a custom CNI prevents control plane nodes from communicating directly with pods.      | `false`                             |
+| `clusterguardController.webhookPort`                | HTTPS port on which the validating webhook backend listens                                                                                            | `4443`                              |
+| `clusterguardController.watcherPort`                | HTTP port on which the resource watcher listens (internal)                                                                                            | `4080`                              |
+| `clusterguardController.dnsPolicy`                  | Pod DNS policy. Defaults to `ClusterFirstWithHostNet` when `hostNetwork=true`; otherwise follows cluster default.                                     | None                                |
+| `clusterguardController.domainName`                 | Custom DNS domain suffix for in-cluster service resolution (e.g., `testing.io` if `svc.testing.io` is required).                                      | None                                |
+| `clusterguardController.tlsVersionMinimum`          | Minimum TLS version accepted by the webhook (`TLS1.2` or `TLS1.3`)                                                                                    | None                                |
+| `clusterguardController.autoDeploymentUpdate`       | Roll out a new Deployment automatically on `helm upgrade`                                                                                             | `true`                              |
+| `clusterguardController.annotations`                | Annotations applied to the clusterguard controller Deployment resource                                                                                | `{}`                                |
+| `clusterguardController.labels`                     | Additional labels applied to the clusterguard controller Deployment resource                                                                          | `{}`                                |
+| `clusterguardController.podAnnotations`             | Annotations applied to clusterguard controller pods                                                                                                   | `{}`                                |
+| `clusterguardController.podLabels`                  | Additional labels applied to clusterguard controller pods                                                                                             | `{}`                                |
+| `clusterguardController.tolerations`                | Pod tolerations for node scheduling                                                                                                                   | `[]`                                |
+| `clusterguardController.affinity`                   | Pod affinity/anti-affinity rules. Defaults to require `amd64` or `arm64` node architecture.                                                           | `nodeAffinity` (amd64, arm64)       |
 
 The clusterguard controller Deployment is named `<nameOverride>-controller`, which is
 `falcon-clusterguard-controller` when `nameOverride` is not set.
@@ -1006,10 +1033,14 @@ CPU and memory resource requests and limits for each clusterguard controller con
 FCG can optionally deploy the Falcon Image Analyzer (IAR) to assess the container images
 running in your cluster. IAR is installed in the same namespace as the rest of FCG.
 
-When `imageAnalyzer.enabled=true`, the chart creates:
+When `imageAnalyzer.enabled=true`, the chart creates the objects below. Like the node sensor and
+clusterguard controller, the cluster-scoped objects include the release name, and the namespaced
+workload objects have fixed names (`<nameOverride>-iar` if you set `nameOverride`).
 
-- A `<release-fullname>-iar` Deployment or DaemonSet (see `imageAnalyzer.mode`), ServiceAccount, ConfigMap, ClusterRole, and ClusterRoleBinding (read access to pods, secrets, services, namespaces, and nodes)
-- An `iar-agent-service` Service (port `443` → `imageAnalyzer.iarAgentService.httpPort`) and a `<falcon-clusterguard.name>-iar-tls` Secret with a Helm-generated (or cert-manager) certificate
+- A `falcon-clusterguard-iar` Deployment or DaemonSet (see `imageAnalyzer.mode`) and ConfigMap
+- A ServiceAccount, `imageAnalyzer.serviceAccount.name` (default `falcon-clusterguard-iar`)
+- A `<release-fullname>-iar` ClusterRole and ClusterRoleBinding (read access to pods, secrets, services, namespaces, and nodes)
+- An `iar-agent-service` Service (port `443` → `imageAnalyzer.iarAgentService.httpPort`) and a `falcon-clusterguard-iar-tls` Secret with a Helm-generated (or cert-manager) certificate
 - A credentials Secret, image pull Secret, `SecretProviderClass`, or OpenShift SCC, depending on configuration
 
 IAR runs in one of two modes:
@@ -1088,7 +1119,7 @@ credentials in a secret.
 | Existing Kubernetes secret | `AGENT_CLIENT_ID` / `AGENT_CLIENT_SECRET` keys in the `falconSecret` secret (or `global.falconSecret`)   | `AGENT_CID` key in the same secret    |
 | Secrets Store CSI Driver   | `falcon-client-id` / `falcon-client-secret` in the store (chart-level `secretsStore.*` block, see below) | `falcon-cid` in the store             |
 
-With Helm values, the chart creates a `<release-fullname>-iar` Secret containing all three keys.
+With Helm values, the chart creates a `falcon-clusterguard-iar` Secret containing all three keys.
 The existing-secret option uses the same `falconSecret` as the node sensor and clusterguard
 controller (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)). The
 secret is loaded into every FCG workload with `envFrom`, so the node sensor and controller pods
@@ -1122,42 +1153,42 @@ the image analyzer pod. They are never mounted by the node sensor or clusterguar
 
 ### Image Analyzer Options
 
-| Parameter                                                 | Description                                                                                                                                 | Default                                           |
-|:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------       |
-| `imageAnalyzer.enabled`                                   | Deploy the image analyzer                                                                                                                   | `false`                                           |
-| `imageAnalyzer.mode`                                      | Workload type: `deployment` (watcher mode) or `daemonset` (socket mode, privileged). See [DaemonSet Mode](#daemonset-mode).                 | `deployment`                                      |
-| `imageAnalyzer.serviceAccount.name`                       | IAR ServiceAccount name                                                                                                                     | `<release-fullname>-iar`                          |
-| `imageAnalyzer.serviceAccount.annotations`                | Annotations applied to the IAR ServiceAccount (e.g., for IRSA or Workload Identity)                                                         | `{}`                                              |
-| `imageAnalyzer.crowdstrikeConfig.agentRegion`             | CrowdStrike API region (`us-1`, `us-2`, `eu-1`, `gov1`, `gov2`), or `autodiscovery`                                                         | `autodiscovery`                                   |
-| `imageAnalyzer.crowdstrikeConfig.agentMaxConsumerThreads` | Maximum number of image-processing consumer threads                                                                                         | `"1"`                                             |
-| `imageAnalyzer.crowdstrikeConfig.agentRuntime`            | DaemonSet mode only, required. Node container runtime: `docker`, `containerd`, `crio`, or `podman`.                                         | `""`                                              |
-| `imageAnalyzer.crowdstrikeConfig.agentRuntimeSocket`      | DaemonSet mode only. Runtime socket, e.g. `unix:///run/containerd/containerd.sock`. Defaults to the standard socket for `agentRuntime`.     | `""`                                              |
-| `imageAnalyzer.crowdstrikeConfig.enableKlogs`             | Enable Kubernetes client (klog) logging. Use only for troubleshooting.                                                                      | `"false"`                                         |
-| `imageAnalyzer.log.output`                                | Log output stream: `1` = stdout, `2` = stderr                                                                                               | `2`                                               |
-| `imageAnalyzer.log.verbosity`                             | Log verbosity (`info`, `debug`, `warn`, `error`)                                                                                            | `info`                                            |
-| `imageAnalyzer.watcher.listPageSize`                      | Page size used when listing pods in watcher mode                                                                                            | `500`                                             |
-| `imageAnalyzer.privateRegistries.credentials`             | Comma-separated `namespace:secretname` list of docker-registry secrets for private registries. Ignored when `autoDiscoverCredentials=true`. | `""`                                              |
-| `imageAnalyzer.privateRegistries.autoDiscoverCredentials` | Discover docker-registry secrets in all namespaces at startup. Secrets added later require an IAR restart.                                  | `true`                                            |
-| `imageAnalyzer.exclusions.namespace`                      | Comma-separated list of namespaces to exclude from image assessment                                                                         | `""`                                              |
-| `imageAnalyzer.exclusions.registry`                       | Comma-separated list of registries (without `http(s)://`) to exclude                                                                        | `""`                                              |
-| `imageAnalyzer.exclusions.imageName`                      | Comma-separated list of fully qualified image names to exclude                                                                              | `""`                                              |
-| `imageAnalyzer.iarAgentService.httpPort`                  | Container port for the IAR agent service                                                                                                    | `8001`                                            |
-| `imageAnalyzer.volumes`                                   | Pod volumes. Must include the `tmp-volume` emptyDir used as image working space; size it to your largest image.                             | `tmp-volume` emptyDir, `sizeLimit: 20Gi`          |
-| `imageAnalyzer.volumeMounts`                              | Container volume mounts                                                                                                                     | `tmp-volume` at `/tmp`                            |
-| `imageAnalyzer.hostNetwork`                               | Run IAR on the host network. Sets `dnsPolicy: ClusterFirstWithHostNet` unless `imageAnalyzer.dnsPolicy` is set.                             | `false`                                           |
-| `imageAnalyzer.dnsPolicy`                                 | Pod DNS policy                                                                                                                              | None                                              |
-| `imageAnalyzer.podAnnotations`                            | Annotations applied to IAR pods                                                                                                             | `{}`                                              |
-| `imageAnalyzer.podLabels`                                 | Additional labels applied to IAR pods                                                                                                       | `{}`                                              |
-| `imageAnalyzer.podSecurityContext`                        | Pod-level security context                                                                                                                  | `{}`                                              |
-| `imageAnalyzer.securityContext`                           | DaemonSet mode only. `privileged`, `allowPrivilegeEscalation`, `runAsUser`, `runAsGroup`; unset keys default to privileged root.            | `{}`                                              |
-| `imageAnalyzer.resources`                                 | CPU and memory requests and limits. See [Pod Scheduling](#pod-scheduling).                                                                  | `{}`                                              |
-| `imageAnalyzer.nodeSelector`                              | Node selector for IAR pods                                                                                                                  | `{}`                                              |
-| `imageAnalyzer.tolerations`                               | Pod tolerations                                                                                                                             | `[]`                                              |
-| `imageAnalyzer.affinity`                                  | Pod affinity rules. Defaults to require Linux nodes.                                                                                        | `nodeAffinity` (`kubernetes.io/os: linux`)        |
-| `imageAnalyzer.priorityClassName`                         | PriorityClass for IAR pods. See [Pod Scheduling](#pod-scheduling).                                                                          | `""`                                              |
-| `imageAnalyzer.proxyConfig.HTTP_PROXY`                    | HTTP proxy for IAR outbound traffic                                                                                                         | `""`                                              |
-| `imageAnalyzer.proxyConfig.HTTPS_PROXY`                   | HTTPS proxy for IAR outbound traffic                                                                                                        | `""`                                              |
-| `imageAnalyzer.proxyConfig.NO_PROXY`                      | Comma-separated list of hosts that bypass the proxy                                                                                         | `""`                                              |
+| Parameter                                                 | Description                                                                                                                                 | Default                                    |
+|:----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------|
+| `imageAnalyzer.enabled`                                   | Deploy the image analyzer                                                                                                                   | `false`                                    |
+| `imageAnalyzer.mode`                                      | Workload type: `deployment` (watcher mode) or `daemonset` (socket mode, privileged). See [DaemonSet Mode](#daemonset-mode).                 | `deployment`                               |
+| `imageAnalyzer.serviceAccount.name`                       | IAR ServiceAccount name. If empty, defaults to `<release-fullname>-iar-sa`                                                                  | `falcon-clusterguard-iar-sa`               |
+| `imageAnalyzer.serviceAccount.annotations`                | Annotations applied to the IAR ServiceAccount (e.g., for IRSA or Workload Identity)                                                         | `{}`                                       |
+| `imageAnalyzer.crowdstrikeConfig.agentRegion`             | CrowdStrike API region (`us-1`, `us-2`, `eu-1`, `gov1`, `gov2`), or `autodiscovery`                                                         | `autodiscovery`                            |
+| `imageAnalyzer.crowdstrikeConfig.agentMaxConsumerThreads` | Maximum number of image-processing consumer threads                                                                                         | `"1"`                                      |
+| `imageAnalyzer.crowdstrikeConfig.agentRuntime`            | DaemonSet mode only, required. Node container runtime: `docker`, `containerd`, `crio`, or `podman`.                                         | `""`                                       |
+| `imageAnalyzer.crowdstrikeConfig.agentRuntimeSocket`      | DaemonSet mode only. Runtime socket, e.g. `unix:///run/containerd/containerd.sock`. Defaults to the standard socket for `agentRuntime`.     | `""`                                       |
+| `imageAnalyzer.crowdstrikeConfig.enableKlogs`             | Enable Kubernetes client (klog) logging. Use only for troubleshooting.                                                                      | `"false"`                                  |
+| `imageAnalyzer.log.output`                                | Log output stream: `1` = stdout, `2` = stderr                                                                                               | `2`                                        |
+| `imageAnalyzer.log.verbosity`                             | Log verbosity (`info`, `debug`, `warn`, `error`)                                                                                            | `info`                                     |
+| `imageAnalyzer.watcher.listPageSize`                      | Page size used when listing pods in watcher mode                                                                                            | `500`                                      |
+| `imageAnalyzer.privateRegistries.credentials`             | Comma-separated `namespace:secretname` list of docker-registry secrets for private registries. Ignored when `autoDiscoverCredentials=true`. | `""`                                       |
+| `imageAnalyzer.privateRegistries.autoDiscoverCredentials` | Discover docker-registry secrets in all namespaces at startup. Secrets added later require an IAR restart.                                  | `true`                                     |
+| `imageAnalyzer.exclusions.namespace`                      | Comma-separated list of namespaces to exclude from image assessment                                                                         | `""`                                       |
+| `imageAnalyzer.exclusions.registry`                       | Comma-separated list of registries (without `http(s)://`) to exclude                                                                        | `""`                                       |
+| `imageAnalyzer.exclusions.imageName`                      | Comma-separated list of fully qualified image names to exclude                                                                              | `""`                                       |
+| `imageAnalyzer.iarAgentService.httpPort`                  | Container port for the IAR agent service                                                                                                    | `8001`                                     |
+| `imageAnalyzer.volumes`                                   | Pod volumes. Must include the `tmp-volume` emptyDir used as image working space; size it to your largest image.                             | `tmp-volume` emptyDir, `sizeLimit: 20Gi`   |
+| `imageAnalyzer.volumeMounts`                              | Container volume mounts                                                                                                                     | `tmp-volume` at `/tmp`                     |
+| `imageAnalyzer.hostNetwork`                               | Run IAR on the host network. Sets `dnsPolicy: ClusterFirstWithHostNet` unless `imageAnalyzer.dnsPolicy` is set.                             | `false`                                    |
+| `imageAnalyzer.dnsPolicy`                                 | Pod DNS policy                                                                                                                              | None                                       |
+| `imageAnalyzer.podAnnotations`                            | Annotations applied to IAR pods                                                                                                             | `{}`                                       |
+| `imageAnalyzer.podLabels`                                 | Additional labels applied to IAR pods                                                                                                       | `{}`                                       |
+| `imageAnalyzer.podSecurityContext`                        | Pod-level security context                                                                                                                  | `{}`                                       |
+| `imageAnalyzer.securityContext`                           | DaemonSet mode only. `privileged`, `allowPrivilegeEscalation`, `runAsUser`, `runAsGroup`; unset keys default to privileged root.            | `{}`                                       |
+| `imageAnalyzer.resources`                                 | CPU and memory requests and limits. See [Pod Scheduling](#pod-scheduling).                                                                  | `{}`                                       |
+| `imageAnalyzer.nodeSelector`                              | Node selector for IAR pods                                                                                                                  | `{}`                                       |
+| `imageAnalyzer.tolerations`                               | Pod tolerations                                                                                                                             | `[]`                                       |
+| `imageAnalyzer.affinity`                                  | Pod affinity rules. Defaults to require Linux nodes.                                                                                        | `nodeAffinity` (`kubernetes.io/os: linux`) |
+| `imageAnalyzer.priorityClassName`                         | PriorityClass for IAR pods. See [Pod Scheduling](#pod-scheduling).                                                                          | `""`                                       |
+| `imageAnalyzer.proxyConfig.HTTP_PROXY`                    | HTTP proxy for IAR outbound traffic                                                                                                         | `""`                                       |
+| `imageAnalyzer.proxyConfig.HTTPS_PROXY`                   | HTTPS proxy for IAR outbound traffic                                                                                                        | `""`                                       |
+| `imageAnalyzer.proxyConfig.NO_PROXY`                      | Comma-separated list of hosts that bypass the proxy                                                                                         | `""`                                       |
 
 The Image Analyzer TLS certificate settings (`imageAnalyzer.iarAgentService.autoCertificateUpdate`,
 `certExpiration`, and `domainName`) are documented in [Certificate Management](#certificate-management).
@@ -1299,7 +1330,7 @@ resources at the cluster level.
 
 To use existing SCCs instead, set `openshift.createSCC=false` and provide names via
 `openshift.nodeSCCName`, `openshift.cgControllerSCCName`, and (for IAR) `openshift.iarSCCName`.
-The SCCs must be created and bound to the service accounts before installing.
+The SCCs must exist before installing. The chart grants each component's service account `use` on its SCC.
 
 OpenShift runs Pod Security Admission in warn/audit mode alongside SCCs. To suppress PSA warnings:
 
@@ -1317,7 +1348,7 @@ kubectl label namespace falcon-system \
 | `openshift.enabled`             | Enable OpenShift compatibility mode                                                     | `false`               |
 | `openshift.createSCC`           | Create SCCs for all FCG components, and bind them to their respective service accounts. | `true`                |
 | `openshift.nodeSCCName`         | Name of the node sensor SCC. Defaults to `<release-fullname>-node-sensor`               | `""` (auto-generated) |
-| `openshift.cgControllerSCCName` | Name of the clusterguard controller SCC. Defaults to `<release-fullname>-cg-controller` | `""` (auto-generated) |
+| `openshift.cgControllerSCCName` | Name of the clusterguard controller SCC. Defaults to `<release-fullname>-controller`    | `""` (auto-generated) |
 | `openshift.iarSCCName`          | Name of the image analyzer SCC. Defaults to `<release-fullname>-iar`                    | `""` (auto-generated) |
 
 ### Installing on OpenShift
@@ -1502,13 +1533,12 @@ Error: UPGRADE FAILED: ... DaemonSet.apps "falcon-sensor" is invalid: spec.selec
 ```
 
 The release already has a DaemonSet with the same name but different selector labels. Kubernetes
-doesn't allow a workload's selector to change after it is created. FCG uses the same node sensor
-selector labels as the `falcon-sensor` chart, so when a `falcon-platform` release already has a
-`falcon-sensor` node DaemonSet with the same name, the upgrade updates it in place. You can still see
-this error if:
+doesn't allow a workload's selector to change after it is created. The node sensor selector includes the
+release name and `nameOverride`, so you see this error when an existing FCG node DaemonSet was created
+with a different release name or `nameOverride`.
 
-- The old DaemonSet was created by a pre-release FCG build, which used different selector labels.
-- Your old `falcon-sensor` values set `nameOverride`, and your FCG values set a different one (or none).
+A `falcon-platform` upgrade to FCG doesn't cause it: the old `falcon-sensor` node DaemonSet has a
+different name, so Helm deletes it and creates the FCG DaemonSet.
 
 `--force-replace`, `--server-side --force-conflicts`, and `--take-ownership` don't fix this error.
 They change how Helm writes the object, but the API server still rejects the new selector. Delete the
@@ -1520,9 +1550,9 @@ helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
 ```
 
 Nodes aren't protected between the delete and the new pods starting, so run the upgrade right away.
-Each node keeps its agent ID (AID), because the sensor stores it on the node and the cleanup
-DaemonSet only runs on `helm uninstall`. Don't delete with `--cascade=orphan`: the new DaemonSet
-doesn't adopt the old pods, so each node would run two node sensors.
+Each node keeps its agent ID (AID), because the sensor stores it on the node and only a `cleanupOnly`
+release removes it. Don't delete with `--cascade=orphan`: the new DaemonSet doesn't adopt the old pods,
+so each node would run two node sensors.
 
 ##### Clusterguard controller Deployment
 
@@ -1530,21 +1560,19 @@ doesn't adopt the old pods, so each node would run two node sensors.
 Error: UPGRADE FAILED: ... Deployment.apps "falcon-clusterguard-controller" is invalid: spec.selector: Invalid value: {...}: field is immutable
 ```
 
-This chart version adds the `app.kubernetes.io/instance` and `app.kubernetes.io/component` labels to the clusterguard
-controller selector. An upgrade from an earlier FCG version fails with this error. Delete the Deployment with
-`--cascade=orphan`, then run the upgrade:
+The clusterguard controller selector changed in this chart version: the `app` label is now
+`falcon-clusterguard-controller`, and the selector adds `app.kubernetes.io/instance`,
+`app.kubernetes.io/component`, and `crowdstrike.com/provider`. An upgrade from an earlier FCG build fails with this
+error. Delete the Deployment, then run the upgrade:
 
 ```bash
-kubectl delete deployment falcon-clusterguard-controller -n falcon-system --cascade=orphan
+kubectl delete deployment falcon-clusterguard-controller -n falcon-system
 helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
 ```
 
-`--cascade=orphan` deletes the Deployment and keeps its pods running. The new Deployment adopts the running pods and
-replaces them with a rolling update, so the clusterguard controller keeps running during the upgrade. Run the upgrade
-right away: no Deployment replaces a pod that fails between the two commands.
-
-If the release name changed, the running pods do not match the new selector. Delete the Deployment without
-`--cascade=orphan`, then upgrade.
+Admission control and cluster visibility stop until the new controller pod is ready, so run the upgrade right away.
+Don't delete with `--cascade=orphan`: the old pods don't match the new selector, so the old controller would keep
+running next to the new one.
 
 #### `exists and cannot be imported into the current release`
 
@@ -1646,13 +1674,13 @@ The enforcer adds its exclusions again after the upgrade, so later upgrades fail
 
 Templates are grouped by component under `templates/`:
 
-| Directory                   | Contents                                                                                                     |
-|:----------------------------|:-------------------------------------------------------------------------------------------------------------|
-| `templates/shared/`         | Resources used by more than one component (image pull Secret, ResourceQuota) and chart-wide validation       |
-| `templates/node-sensor`           | Node sensor DaemonSet, ConfigMap, RBAC, SCC, PriorityClass, Guardian proxy Service, and post-delete cleanup  |
-| `templates/cg-controller/`  | Cluster Guard controller Deployment, webhook configuration, ConfigMap, RBAC, SCC, Services, and certificates |
-| `templates/image-analyzer/` | Image Analyzer Deployment or DaemonSet and supporting resources, plus `_helpers.tpl` and `_pod.tpl`          |
-| `templates/tests/`          | `helm test` hooks                                                                                            |
+| Path                        | Contents                                                                                                                                |
+|:----------------------------|:----------------------------------------------------------------------------------------------------------------------------------------|
+| `templates/` (top level)    | Resources used by more than one component: image pull Secret, Secrets Store CSI SecretProviderClass, chart-wide validation, `NOTES.txt` |
+| `templates/node-sensor/`    | Node sensor DaemonSet, ConfigMap, RBAC, SCC, PriorityClass, Guardian proxy Service, and the `cleanupOnly` cleanup DaemonSet             |
+| `templates/cg-controller/`  | Cluster Guard controller Deployment, webhook configuration, ConfigMap, RBAC, SCC, ResourceQuota, Services, and certificates             |
+| `templates/image-analyzer/` | Image Analyzer Deployment or DaemonSet and supporting resources, plus `_helpers.tpl` and `_pod.tpl`                                     |
+| `templates/tests/`          | `helm test` hooks                                                                                                                       |
 
 Shared helpers live in `templates/_helpers.tpl`. Templates that compute a checksum of another
 template must use its full path under `templates/`, for example

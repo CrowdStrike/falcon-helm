@@ -121,7 +121,7 @@ spec:
         {{- if (include "falcon-clusterguard.imageAnalyzerEnabled" . | eq "true") }}
 
         # Image Analyzer
-        IAR_SPC="{{ include "falcon-clusterguard.iarName" . }}-csi"
+        IAR_SPC="{{ include "falcon-clusterguard.iarSecretProviderClassName" . }}"
         IAR_SECRET="{{ include "falcon-clusterguard.iarCsiSecretName" . }}"
         check_spc "${IAR_SPC}" "${IAR_SECRET}"
         check_workload {{ ternary "daemonset" "deployment" (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true") }} "{{ include "falcon-clusterguard.iarName" . }}" "${IAR_SPC}" "{{ include "falcon-clusterguard.iarName" . }}" AGENT_CLIENT_ID "${IAR_SECRET}"

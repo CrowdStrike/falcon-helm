@@ -56,23 +56,42 @@ Shared by the Helm-generated certificate and the cert-manager Certificate.
 {{- end -}}
 
 {{/*
-IAR service account name
+ServiceAccount name for the image analyzer. values.yaml sets a fixed default; an empty name falls back
+to "<release-fullname>-iar-sa", like the node sensor and clusterguard controller.
 */}}
 {{- define "falcon-clusterguard.iarServiceAccountName" -}}
-{{- default (include "falcon-clusterguard.iarName" .) .Values.imageAnalyzer.serviceAccount.name -}}
+{{- default (printf "%s-iar-sa" (include "falcon-clusterguard.fullname" .)) .Values.imageAnalyzer.serviceAccount.name -}}
+{{- end -}}
+
+{{/*
+Name of the image analyzer's ClusterRole and ClusterRoleBinding: "<release-fullname>-iar", like the
+node sensor and clusterguard controller. They're cluster-scoped, so the release name keeps two FCG
+releases from colliding.
+*/}}
+{{- define "falcon-clusterguard.iarClusterRoleName" -}}
+{{- printf "%s-iar" (include "falcon-clusterguard.fullname" .) -}}
+{{- end -}}
+
+{{/*
+Name of the image analyzer's Azure SecretProviderClass: "<release-fullname>-iar-csi", like the node
+sensor and clusterguard controller's "<release-fullname>-csi".
+*/}}
+{{- define "falcon-clusterguard.iarSecretProviderClassName" -}}
+{{- printf "%s-iar-csi" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 
 {{/*
 Get the name of the Kubernetes secret created by the CSI driver for IAR.
 Derived from secretsStore.secretName when set, so it never collides with the node/controller
-secret (falcon-clusterguard.csiSecretName) in the shared namespace.
+secret (falcon-clusterguard.csiSecretName) in the shared namespace. Otherwise
+"<release-fullname>-iar-csi", like the node/controller default "<release-fullname>-csi".
 */}}
 {{- define "falcon-clusterguard.iarCsiSecretName" -}}
 {{- $csiSecretName := .Values.secretsStore.secretName | default .Values.global.secretsStore.secretName -}}
 {{- if $csiSecretName -}}
 {{- printf "%s-iar" $csiSecretName -}}
 {{- else -}}
-{{- printf "%s-csi" (include "falcon-clusterguard.iarName" .) -}}
+{{- printf "%s-iar-csi" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 
@@ -192,13 +211,14 @@ OpenShift createSCC for IAR — false if either chart-level or global disables i
 {{- end -}}
 
 {{/*
-OpenShift SCC name for IAR. Uses openshift.iarSCCName if set, otherwise defaults to iarFullname.
+OpenShift SCC name for IAR. Uses openshift.iarSCCName if set, otherwise "<release-fullname>-iar",
+matching the node sensor and clusterguard controller SCCs.
 */}}
 {{- define "falcon-clusterguard.iarSCCName" -}}
 {{- if .Values.openshift.iarSCCName -}}
 {{- .Values.openshift.iarSCCName -}}
 {{- else -}}
-{{- include "falcon-clusterguard.iarName" . -}}
+{{- printf "%s-iar" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 

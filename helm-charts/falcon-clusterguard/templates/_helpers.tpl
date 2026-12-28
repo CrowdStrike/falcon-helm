@@ -201,7 +201,7 @@ ServiceAccount name for the node sensor DaemonSet (privileged; bound to node SCC
 ServiceAccount name for the clusterguard controller Deployment (restricted; no host access)
 */}}
 {{- define "falcon-clusterguard.clusterServiceAccountName" -}}
-{{- default (printf "%s-clusterguard-controller-sa" (include "falcon-clusterguard.fullname" .)) .Values.clusterguardController.serviceAccount.name }}
+{{- default (printf "%s-controller-sa" (include "falcon-clusterguard.fullname" .)) .Values.clusterguardController.serviceAccount.name }}
 {{- end }}
 
 {{/*
@@ -209,11 +209,7 @@ Build the unified FCG image reference. Digest takes precedence over tag.
 */}}
 {{- define "falcon-clusterguard.image" -}}
 {{- if .Values.image.digest -}}
-{{- if contains "sha256:" .Values.image.digest -}}
 {{- printf "%s@%s" .Values.image.repository .Values.image.digest -}}
-{{- else -}}
-{{- printf "%s@%s:%s" .Values.image.repository "sha256" .Values.image.digest -}}
-{{- end -}}
 {{- else -}}
 {{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
 {{- end -}}
@@ -745,7 +741,7 @@ OpenShift SCC name for the clusterguard controller Deployment (hostNetwork SCC)
 {{- if .Values.openshift.cgControllerSCCName -}}
 {{- .Values.openshift.cgControllerSCCName -}}
 {{- else -}}
-{{- printf "%s-cg-controller" (include "falcon-clusterguard.fullname" .) -}}
+{{- printf "%s-controller" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 

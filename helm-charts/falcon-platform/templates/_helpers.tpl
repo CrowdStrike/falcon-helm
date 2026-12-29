@@ -132,6 +132,7 @@ stores release values unencrypted.
 {{- if ($sensor.falcon).cid -}}{{- $set = append $set "falcon-sensor.falcon.cid: use global.falconSecret" -}}{{- end -}}
 {{- if ($sensor.falcon).provisioning_token -}}{{- $set = append $set "falcon-sensor.falcon.provisioning_token: use global.falconSecret" -}}{{- end -}}
 {{- if (($sensor.container).image).pullSecrets -}}{{- if ((($sensor.container).image).pullSecrets).registryConfigJSON -}}{{- $set = append $set "falcon-sensor.container.image.pullSecrets.registryConfigJSON: use global.containerRegistry.pullSecret" -}}{{- end -}}{{- end -}}
+{{- if (($sensor.container).aitap).aidrCollectorApiToken -}}{{- $set = append $set "falcon-sensor.container.aitap.aidrCollectorApiToken: create the AI-DR Secret in each AITap namespace and set falcon-sensor.container.aitap.useExistingSecret=true" -}}{{- end -}}
 {{- if $set -}}
 {{- fail (printf `
 

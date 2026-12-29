@@ -72,6 +72,7 @@ built around a single container image.
   - [Admission Webhook Not Receiving Requests](#admission-webhook-not-receiving-requests)
   - [Image Analyzer Not Starting](#image-analyzer-not-starting)
   - [Upgrade Errors](#upgrade-errors)
+    - [`doesn't accept credentials as Helm values`](#doesnt-accept-credentials-as-helm-values)
 - [Chart Layout](#chart-layout)
 
 ## What is FCG?
@@ -214,13 +215,14 @@ See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 ```bash
 kubectl create namespace falcon-system
 
-kubectl create secret generic falcon-secret -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID="$FALCON_CID"
+# Write FALCONCTL_OPT_CID=<your-cid> to a file only you can read, then create the Secret from it.
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic falcon-secret -n falcon-system --from-env-file=falcon.env
+rm falcon.env
 
+# Create the image pull Secret from a Docker config.json that is logged in to the registry.
 kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
-  --docker-server=registry.crowdstrike.com \
-  --docker-username="<REGISTRY_USERNAME>" \
-  --docker-password="<REGISTRY_PASSWORD>"
+  --from-file=.dockerconfigjson=$HOME/.docker/config.json
 
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
   -n falcon-system \
@@ -394,19 +396,29 @@ its credentials:
 > they must still be set as Helm values. Only the CID and provisioning token are
 > supplied via the secret.
 
-Create the namespace and secret before installing:
+Create the namespace and secret before installing. Read the values from a file rather than the command line,
+so they don't end up in your shell history or the process list:
 
 ```bash
 kubectl create namespace falcon-system
 
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID \
-  --from-literal=FALCONCTL_OPT_PROVISIONING_TOKEN=$FALCON_PROVISIONING_TOKEN
+# falcon.env, one KEY=value per line:
+#   FALCONCTL_OPT_CID=<your-cid>
+#   FALCONCTL_OPT_PROVISIONING_TOKEN=<your-token>   (optional)
+# With the image analyzer enabled, also add:
+#   AGENT_CLIENT_ID=<api-client-id>
+#   AGENT_CLIENT_SECRET=<api-client-secret>
+#   AGENT_CID=<your-cid>
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env
+rm falcon.env
+```
 
-# With the image analyzer enabled, add its credentials to the same secret:
-#   --from-literal=AGENT_CLIENT_ID=$FALCON_CLIENT_ID \
-#   --from-literal=AGENT_CLIENT_SECRET=$FALCON_CLIENT_SECRET \
-#   --from-literal=AGENT_CID=$FALCON_CID
+To add or change keys in an existing secret, recreate it from the file and apply it:
+
+```bash
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env \
+  --dry-run=client -o yaml | kubectl apply -f -
 ```
 
 Then reference the secret during installation:
@@ -1077,11 +1089,10 @@ The `falconSecret` Secret must also contain the image analyzer credentials (see
 [Image Analyzer Credentials](#image-analyzer-credentials)):
 
 ```bash
-kubectl create secret generic falcon-secret -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID="$FALCON_CID" \
-  --from-literal=AGENT_CLIENT_ID="$FALCON_CLIENT_ID" \
-  --from-literal=AGENT_CLIENT_SECRET="$FALCON_CLIENT_SECRET" \
-  --from-literal=AGENT_CID="$FALCON_CID"
+# falcon.env: FALCONCTL_OPT_CID, AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, and AGENT_CID, one KEY=value per line
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic falcon-secret -n falcon-system --from-env-file=falcon.env
+rm falcon.env
 ```
 
 ```yaml
@@ -1720,6 +1731,40 @@ helm upgrade <release> <chart> -n <release-namespace> -f <values-file> --server-
 
 The enforcer adds its exclusions again after the upgrade, so later upgrades fail the same way. Add
 `--force-conflicts` to every `helm upgrade` on AKS.
+
+#### `doesn't accept credentials as Helm values`
+
+```text
+Error: UPGRADE FAILED: execution error at (falcon-clusterguard/templates/validate.yaml:7:4):
+falcon-clusterguard doesn't accept credentials as Helm values, because Helm stores release values unencrypted. Remove these values:
+  - falcon.cid: put FALCONCTL_OPT_CID in the falconSecret Secret, or use secretsStore
+```
+
+The release values set a credential that the chart no longer accepts. The upgrade fails before
+it changes the cluster. Move each listed value into a secret (see
+[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)), then remove it from your
+values file.
+
+With `--reuse-values`, Helm also reuses the credentials stored in the previous release, so the
+upgrade fails even after you remove them from your values file. Upgrade with `--reset-values` and
+your full values file, or clear each listed value. With `--reuse-values`, set it to an empty string;
+with `--reset-then-reuse-values`, set it to `null`:
+
+```bash
+helm upgrade <release> <chart> -n <release-namespace> --reuse-values \
+  --set falconSecret.enabled=true --set falconSecret.secretName=<secret-name> \
+  --set falcon.cid=
+```
+
+The previous release revisions still store the old values. After the upgrade, rotate the
+credentials that were set as values (API client secret, provisioning token, registry
+credentials). To remove the old revisions, delete their Secrets. Keep the current revision, or
+`helm rollback` no longer works:
+
+```bash
+kubectl get secrets -n <release-namespace> -l owner=helm,name=<release>
+kubectl delete secret -n <release-namespace> sh.helm.release.v1.<release>.v<N>
+```
 
 ## Chart Layout
 

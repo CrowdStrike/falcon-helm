@@ -3,9 +3,11 @@ Chart-wide value validation. Renders no resources; fails the install/upgrade
 with a descriptive error when the top-level FCG configuration is invalid.
 */ -}}
 
+{{- /* Runs with cleanupOnly too, so credentials never reach the release values. */ -}}
+{{- include "falcon-clusterguard.validateNoPlainTextCredentials" . }}
+
 {{- if not .Values.cleanupOnly }}
   {{/*{{- include "falcon-clusterguard.validateRegistryCredentials" . }}*/}}
-  {{- include "falcon-clusterguard.validateNoPlainTextCredentials" . }}
   {{- include "falcon-clusterguard.validateSelfManagedSecret" . }}
   {{- include "falcon-clusterguard.validateValues" . }}
 

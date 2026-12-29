@@ -49,6 +49,7 @@
         },
         "falcon": {
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "cid": {
                     "description": "Not supported. Set the CID in falconSecret (FALCONCTL_OPT_CID) or secretsStore."

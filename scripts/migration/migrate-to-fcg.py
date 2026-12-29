@@ -257,14 +257,25 @@ def prompt_image_ref(out=None):
 
 DEFAULT_FALCON_SECRET_NAME = "falcon-secret"
 DEFAULT_PULL_SECRET_NAME = "crowdstrike-pull-secret"
+DEFAULT_AITAP_SECRET_NAME = "falcon-aitap-aidr-secret"
+IAR_SECRET_KEYS = ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"]
 
 
 def move_credentials_to_falcon_secret(migrated: dict, warnings: list) -> dict:
     """Remove plain-text credentials from the migrated values and point FCG at self-managed Secrets.
 
     FCG and falcon-platform 2.x don't accept credentials as Helm values, because Helm stores release values
-    unencrypted. Returns what the user must create: {"secret": name, "keys": [...], "pull_secret": name or None}.
-    The keys list is empty when no plain-text credential was found.
+    unencrypted. Returns what the user must create, for falcon_secret_requirement():
+
+      secret, keys        falconSecret name and the keys it needs. keys is empty when no Secret is needed.
+      existing            True when the input already named the Secret, so the keys are added to it.
+      secrets_store       True when secretsStore supplies the credentials; keys are then secret store objects.
+      pull_secret         docker-registry Secret name, or None.
+      namespace           FCG namespace.
+      pull_namespaces     Other namespaces that need the pull Secret (injected Falcon Container sensor pods).
+      pull_all_namespaces True when the pull Secret was copied to every namespace.
+      aitap_secret        AI-DR Secret name and namespaces, when aidrCollectorApiToken was removed, or None.
+      required            True when the user must acknowledge creating any of these.
     """
     fcg = migrated.get("falcon-clusterguard")
     glob = migrated.get("global") or {}
@@ -294,48 +305,94 @@ def move_credentials_to_falcon_secret(migrated: dict, warnings: list) -> dict:
     pop(sensor.get("falcon"), "cid", "falcon-sensor.falcon.cid", "FALCONCTL_OPT_CID")
     pop(sensor.get("falcon"), "provisioning_token", "falcon-sensor.falcon.provisioning_token",
         "FALCONCTL_OPT_PROVISIONING_TOKEN")
-    pull_json |= pop(((sensor.get("container") or {}).get("image") or {}).get("pullSecrets"),
-                     "registryConfigJSON", "falcon-sensor.container.image.pullSecrets.registryConfigJSON")
+    container = sensor.get("container") or {}
+    container_pull = (container.get("image") or {}).get("pullSecrets")
+    container_pull_json = pop(container_pull, "registryConfigJSON",
+                              "falcon-sensor.container.image.pullSecrets.registryConfigJSON")
+    pull_json |= container_pull_json
+    aitap = container.get("aitap")
+    aitap_secret = None
+    if pop(aitap, "aidrCollectorApiToken", "falcon-sensor.container.aitap.aidrCollectorApiToken"):
+        # falcon-sensor reads the token from an existing Secret in each AITap namespace instead.
+        aitap["useExistingSecret"] = True
+        aitap.setdefault("aidrSecretName", DEFAULT_AITAP_SECRET_NAME)
+        aitap_secret = {
+            "name": aitap["aidrSecretName"],
+            "namespaces": [n.strip() for n in str(aitap.get("namespaces") or "").split(",") if n.strip()],
+            "all_namespaces": bool(aitap.get("allNamespaces")),
+        }
     # Empty maps left behind by the removals would just be noise in the output.
     ia = (fcg or {}).get("imageAnalyzer")
     for parent, key in ((fcg, "falcon"), (glob, "falcon"), (sensor, "falcon"), (ia, "crowdstrikeConfig")):
         if isinstance(parent, dict) and parent.get(key) == {}:
             del parent[key]
 
-    # The image analyzer reads its CID as AGENT_CID from the same Secret.
-    if "AGENT_CLIENT_ID" in keys and "AGENT_CID" not in keys:
-        keys.append("AGENT_CID")
+    # With the image analyzer enabled, the Secret needs all of its keys, even when the input read them
+    # from crowdstrikeConfig.existingSecret.
+    if (ia or {}).get("enabled"):
+        keys += [k for k in IAR_SECRET_KEYS if k not in keys]
 
-    secret_name = None
-    if keys:
-        secret = (fcg or {}).get("falconSecret") or glob.get("falconSecret") or {}
-        # GKE Autopilot WorkloadAllowlists require this exact Secret name.
-        autopilot = bool(((fcg or {}).get("gke") or {}).get("autopilot"))
-        default_name = "falcon-clusterguard-secret" if autopilot else DEFAULT_FALCON_SECRET_NAME
-        secret_name = secret.get("secretName") or default_name
-        new_secret = lambda: CommentedMap([("enabled", True), ("secretName", secret_name)])
-        # Set it on FCG so its values stand alone (helm template, --validate), and on global for the
-        # falcon-sensor container sensor when the input is a falcon-platform file.
-        if fcg is not None:
+    secrets_store = bool(get_nested(fcg, "secretsStore", "enabled") or get_nested(glob, "secretsStore", "enabled"))
+    existing = (fcg or {}).get("falconSecret") or glob.get("falconSecret") or sensor.get("falconSecret") or {}
+    secret_name = existing.get("secretName") if existing.get("enabled") else None
+    namespace = (fcg or {}).get("namespaceOverride") or "falcon-system"
+
+    def point_charts_at(name):
+        # FCG gets its own falconSecret so its values stand alone (helm template, --validate). The falcon-sensor
+        # container sensor reads global.falconSecret, or its own when the file has no global block.
+        new_secret = lambda: CommentedMap([("enabled", True), ("secretName", name)])
+        if fcg is not None and not (fcg.get("falconSecret") or {}).get("enabled"):
             fcg["falconSecret"] = new_secret()
         if "global" in migrated:
-            glob["falconSecret"] = new_secret()
+            if not (glob.get("falconSecret") or {}).get("enabled"):
+                glob["falconSecret"] = new_secret()
+        elif "falcon-sensor" in migrated and not (sensor.get("falconSecret") or {}).get("enabled"):
+            sensor["falconSecret"] = new_secret()
 
-    pull_secret = None
+    if keys and secrets_store:
+        # secretsStore supplies the credentials, so no falconSecret is set; falcon-clusterguard rejects both.
+        # The keys become the secret store objects that hold them.
+        objects = {"FALCONCTL_OPT_CID": "falcon-cid", "AGENT_CLIENT_ID": "falcon-client-id",
+                   "AGENT_CLIENT_SECRET": "falcon-client-secret", "AGENT_CID": "falcon-cid",
+                   "FALCONCTL_OPT_PROVISIONING_TOKEN": "<secretsStore.provisioningTokenSecretName>"}
+        keys = list(dict.fromkeys(objects[k] for k in keys))
+    elif keys:
+        if not secret_name:
+            # GKE Autopilot WorkloadAllowlists require this exact Secret name.
+            autopilot = bool(((fcg or {}).get("gke") or {}).get("autopilot"))
+            secret_name = "falcon-clusterguard-secret" if autopilot else DEFAULT_FALCON_SECRET_NAME
+            # Every FCG workload needs the CID from a new Secret.
+            if "FALCONCTL_OPT_CID" not in keys:
+                keys.insert(0, "FALCONCTL_OPT_CID")
+        point_charts_at(secret_name)
+
+    pull_secret, pull_namespaces, pull_all = None, [], False
     if pull_json:
         pull_secret = DEFAULT_PULL_SECRET_NAME
         if fcg is not None:
             fcg.setdefault("image", CommentedMap())["pullSecret"] = pull_secret
         if "global" in migrated:
             glob.setdefault("containerRegistry", CommentedMap())["pullSecret"] = pull_secret
+        if isinstance(container_pull, dict) and container_pull.get("enable"):
+            # falcon-sensor copied its pull secret into each injected namespace. With a named Secret it
+            # doesn't, so injected pods need the Secret in their own namespace.
+            container_pull["name"] = pull_secret
+            pull_namespaces = [n.strip() for n in str(container_pull.get("namespaces") or "").split(",")
+                               if n.strip() and n.strip() != namespace]
+            pull_all = bool(container_pull.get("allNamespaces"))
 
     if removed:
         warnings.append(
-            f"Removed plain-text credentials: {', '.join(removed)}. FCG only reads credentials from "
-            f"self-managed secrets, because Helm stores release values unencrypted. Create the "
-            f"Secret(s) shown in the next steps before you upgrade."
+            f"Removed plain-text credentials: {', '.join(removed)}. FCG and falcon-platform only read "
+            f"credentials from self-managed secrets, because Helm stores release values unencrypted. Create "
+            f"the Secret(s) shown in the next steps before you upgrade."
         )
-    return {"secret": secret_name, "keys": keys, "pull_secret": pull_secret}
+    return {
+        "secret": secret_name, "keys": keys, "existing": bool(existing.get("enabled")) and not secrets_store,
+        "secrets_store": secrets_store and bool(keys), "pull_secret": pull_secret, "namespace": namespace,
+        "pull_namespaces": pull_namespaces, "pull_all_namespaces": pull_all, "aitap_secret": aitap_secret,
+        "required": bool(removed) or bool(keys and not existing.get("enabled") and not secrets_store),
+    }
 
 
 def apply_overrides(migrated: dict, admission_control_override, image_analyzer_override):
@@ -685,14 +742,8 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
     if cs_config.get("existingSecret"):
         warnings.append(
             f"falcon-image-analyzer.crowdstrikeConfig.existingSecret='{cs_config['existingSecret']}' "
-            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from "
-            "falconSecret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or "
-            "imageAnalyzer.crowdstrikeConfig.clientID/clientSecret."
-        )
-    if ia.get("crowdstrikeConfig", {}).get("clientID") and get_nested(fcg, "falconSecret", "enabled"):
-        warnings.append(
-            "falcon-clusterguard.falconSecret is enabled, so imageAnalyzer.crowdstrikeConfig.clientID/"
-            "clientSecret must be removed. Add AGENT_CLIENT_ID and AGENT_CLIENT_SECRET to the secret instead."
+            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from the "
+            "falconSecret Secret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or secretsStore."
         )
 
     # image — the image analyzer runs from the FCG image. Carry over pull auth only if
@@ -1666,31 +1717,70 @@ def run_wizard(yaml_instance, cli_admission_control=None, cli_image_analyzer=Non
     return (values, primary_input_label, fcg_image_repo, fcg_image_tag, fcg_image_digest, release_name, release_ns,
             admission_control_override, image_analyzer_override)
 
-def falcon_secret_requirement(secret_plan, namespace):
-    """Text describing the Secret(s) the user must create. Never includes the credential values."""
+def falcon_secret_requirement(secret_plan):
+    """Text describing the Secret(s) the user must create. Never includes the credential values.
+
+    The commands read the values from files instead of the command line, so they don't end up in shell
+    history or process listings.
+    """
+    ns = secret_plan["namespace"]
     keys = secret_plan["keys"]
     lines = [
-        "\nThe migration removes credentials that were set as plain Helm values. FCG only reads them from",
-        "a self-managed Secret, because Helm stores release values unencrypted. Before you upgrade, create:",
-        "",
-        f"  kubectl create secret generic {secret_plan['secret']} -n <fcg-namespace> \\",
+        "\nThe migration removes credentials that were set as plain Helm values. FCG and falcon-platform only",
+        "read them from self-managed secrets, because Helm stores release values unencrypted. Before you",
+        "upgrade:",
     ]
-    lines += [f"    --from-literal={k}=<value>" + (" \\" if i < len(keys) - 1 else "") for i, k in enumerate(keys)]
+    if keys and secret_plan.get("secrets_store"):
+        lines += ["", "  Add these objects to your secret store, which secretsStore already reads from:", ""]
+        lines += [f"    {k}" for k in keys]
+    elif keys:
+        lines += ["", "  Write each value to a file only you can read, one KEY=value per line:", "",
+                  "    umask 077; ${EDITOR:-vi} falcon.env", ""]
+        lines += [f"      {k}=<value>" for k in keys]
+        if secret_plan.get("existing"):
+            lines += ["", f"  Add the keys to your existing Secret {secret_plan['secret']}:", "",
+                      f"    kubectl create secret generic {secret_plan['secret']} -n {ns} --from-env-file=falcon.env \\",
+                      "      --dry-run=client -o yaml | kubectl apply -f -"]
+        else:
+            lines += ["", "  Then create the Secret:", "",
+                      f"    kubectl create secret generic {secret_plan['secret']} -n {ns} --from-env-file=falcon.env"]
+        lines += ["    rm falcon.env"]
     if secret_plan.get("pull_secret"):
-        lines += ["", f"  kubectl create secret docker-registry {secret_plan['pull_secret']} -n <fcg-namespace> \\",
-                  "    --docker-server=<registry> --docker-username=<username> --docker-password=<password>"]
-    lines += ["", "You create, rotate, and protect this Secret; the chart doesn't manage it."]
+        name = secret_plan["pull_secret"]
+        lines += ["", "  Create the image pull Secret from your registry config.json:", ""]
+        for pull_ns in [ns] + secret_plan.get("pull_namespaces", []):
+            lines += [f"    kubectl create secret docker-registry {name} -n {pull_ns} \\",
+                      "      --from-file=.dockerconfigjson=$HOME/.docker/config.json"]
+        if secret_plan.get("pull_all_namespaces"):
+            lines += ["", f"  falcon-sensor.container.image.pullSecrets.allNamespaces is set: create {name} in every",
+                      "  namespace where the Falcon Container sensor is injected, including namespaces you add later."]
+        elif secret_plan.get("pull_namespaces"):
+            lines += ["", "  Injected pods pull the Falcon Container sensor with this Secret, so it must exist in each",
+                      "  namespace listed in falcon-sensor.container.image.pullSecrets.namespaces."]
+    aitap = secret_plan.get("aitap_secret")
+    if aitap:
+        where = aitap["namespaces"] or ["<namespace>"]
+        lines += ["", "  Create the AI-DR collector token Secret in each AITap namespace, from a file with the token:", ""]
+        for aitap_ns in where:
+            lines += [f"    kubectl create secret generic {aitap['name']} -n {aitap_ns} \\",
+                      "      --from-file=.collector-aidr-token=aidr-token.txt"]
+        if aitap["all_namespaces"]:
+            lines += ["", "  falcon-sensor.container.aitap.allNamespaces is set: create it in every AITap namespace."]
+    lines += ["",
+              "You create, rotate, and protect these Secrets; the charts don't manage them. The previous release",
+              "revisions still hold the old values, so rotate these credentials after the upgrade.",
+              ]
     return "\n".join(lines) + "\n"
 
 
 def acknowledge_falcon_secret(secret_plan, acknowledged_flag, interactive):
-    """True if the user confirmed they'll manage the falconSecret. Prompts in the wizard."""
+    """True if the user confirmed they'll manage the Secrets. Prompts in the wizard."""
     if acknowledged_flag:
         return True
     if not interactive:
         return False
-    print(falcon_secret_requirement(secret_plan, None))
-    answer = _prompt("Type 'yes' to confirm you'll create and manage this Secret", default="no")
+    print(falcon_secret_requirement(secret_plan))
+    answer = _prompt("Type 'yes' to confirm you'll create and manage these Secrets", default="no")
     return answer.strip().lower() == "yes"
 
 
@@ -1869,8 +1959,8 @@ def main():
     parser.add_argument(
         "--acknowledge-falcon-secret",
         action="store_true",
-        help="Confirm that you'll create and manage the falconSecret Secret that holds the credentials the "
-             "migration removes from the values. Required when the input sets credentials as plain values",
+        help="Confirm that you'll create and manage the Secrets that hold the credentials the migration "
+             "removes from the values. Required when the input sets credentials as plain values",
     )
     parser.add_argument(
         "--output",
@@ -2007,9 +2097,9 @@ def main():
     apply_overrides(migrated, admission_control_override, image_analyzer_override)
     carry_comments(comment_sources(values), migrated, warnings)
     secret_plan = move_credentials_to_falcon_secret(migrated, warnings)
-    if secret_plan["keys"] and not acknowledge_falcon_secret(secret_plan, args.acknowledge_falcon_secret, use_wizard):
-        parser.exit(1, falcon_secret_requirement(secret_plan, release_ns) +
-                    "\nRe-run with --acknowledge-falcon-secret to confirm you'll manage this Secret.\n")
+    if secret_plan["required"] and not acknowledge_falcon_secret(secret_plan, args.acknowledge_falcon_secret, use_wizard):
+        parser.exit(1, falcon_secret_requirement(secret_plan) +
+                    "\nRe-run with --acknowledge-falcon-secret to confirm you'll manage these Secrets.\n")
 
     if warnings:
         print("\nMIGRATION WARNINGS — review these before applying:", file=sys.stderr)
@@ -2043,8 +2133,8 @@ def main():
         print(f"\n✓ The migrated values render with {validate_chart}.", file=sys.stderr)
 
     if output_path:
-        if secret_plan["keys"]:
-            print(falcon_secret_requirement(secret_plan, release_ns))
+        if secret_plan["required"] or secret_plan["keys"]:
+            print(falcon_secret_requirement(secret_plan))
         print_next_steps(output_path, primary_input, release_name, release_ns, migrated)
 
 

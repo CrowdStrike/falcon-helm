@@ -372,30 +372,54 @@ values unencrypted. The script removes these values from the output:
 - `falcon.cid`, `falcon.provisioning_token`, and `global.falcon.cid`
 - `imageAnalyzer.crowdstrikeConfig.clientID` and `clientSecret`
 - `image.registryConfigJSON` and `global.containerRegistry.configJSON`
-- In `falcon-platform` files, `falcon-sensor.falcon.cid`, `falcon-sensor.falcon.provisioning_token`, and
-  `falcon-sensor.container.image.pullSecrets.registryConfigJSON`
+- In `falcon-platform` files, `falcon-sensor.falcon.cid`, `falcon-sensor.falcon.provisioning_token`,
+  `falcon-sensor.container.image.pullSecrets.registryConfigJSON`, and
+  `falcon-sensor.container.aitap.aidrCollectorApiToken`
 
 In their place, it sets `falconSecret` (`enabled: true`, `secretName: falcon-secret`) on
-`falcon-clusterguard`, and on `global` for `falcon-platform` files. If the input already names a
-`falconSecret`, the script keeps that name. A removed registry config JSON is replaced by
-`pullSecret: crowdstrike-pull-secret`.
+`falcon-clusterguard`, and on `global` for `falcon-platform` files (on `falcon-sensor` when the file
+has no `global` block). On GKE Autopilot, the name is `falcon-clusterguard-secret`. If the input
+already names a `falconSecret`, the script keeps that name and prints the keys to add to it. With
+`secretsStore`, no `falconSecret` is set, and the script lists the objects to add to the store
+instead. With the image analyzer enabled, the keys always include `AGENT_CLIENT_ID`,
+`AGENT_CLIENT_SECRET`, and `AGENT_CID`, even when the input read them from
+`crowdstrikeConfig.existingSecret`.
+
+A removed registry config JSON is replaced by `pullSecret: crowdstrike-pull-secret`. For the Falcon
+Container sensor, the script also sets `falcon-sensor.container.image.pullSecrets.name`. falcon-sensor
+then no longer copies the pull secret into each injected namespace, so the script lists each namespace
+in `pullSecrets.namespaces` that needs it. A removed AI-DR token sets `aitap.useExistingSecret: true`
+and `aitap.aidrSecretName: falcon-aitap-aidr-secret` (unless already set), and the script lists the
+AITap namespaces that need that Secret.
 
 You create and manage these Secrets, so the script requires you to confirm it: pass
 `--acknowledge-falcon-secret`, or type `yes` when the wizard asks. Without it, the script writes
-nothing, exits with status 1, and prints the commands to run, with `<value>` placeholders instead of
-your credentials. For the [Example](#example) input:
+nothing, exits with status 1, and prints the steps to follow, with `<value>` placeholders instead of
+your credentials. The commands read the values from files, so they don't end up in your shell
+history or the process list. For the [Example](#example) input:
 
 ```
-  kubectl create secret generic falcon-secret -n <fcg-namespace> \
-    --from-literal=AGENT_CLIENT_ID=<value> \
-    --from-literal=AGENT_CLIENT_SECRET=<value> \
-    --from-literal=FALCONCTL_OPT_CID=<value> \
-    --from-literal=AGENT_CID=<value>
+  Write each value to a file only you can read, one KEY=value per line:
+
+    umask 077; ${EDITOR:-vi} falcon.env
+
+      AGENT_CLIENT_ID=<value>
+      AGENT_CLIENT_SECRET=<value>
+      FALCONCTL_OPT_CID=<value>
+      AGENT_CID=<value>
+
+  Then create the Secret:
+
+    kubectl create secret generic falcon-secret -n falcon-system --from-env-file=falcon.env
+    rm falcon.env
 ```
 
 The keys listed match the credentials found in the input. When a registry config JSON was removed, it
-also prints a `kubectl create secret docker-registry crowdstrike-pull-secret` command. After a
-successful run that writes a file, the script prints the same commands again.
+also prints a `kubectl create secret docker-registry crowdstrike-pull-secret` command for each
+namespace. After a successful run that writes a file, the script prints the same steps again.
+
+The previous release revisions still store the removed values. After the upgrade, rotate those
+credentials. See [After migration](#after-migration).
 
 ### Deprecated keys
 
@@ -526,10 +550,13 @@ falcon-clusterguard:
    pull Secret if the script set one, in the FCG namespace. Use the commands the script prints. With
    the image analyzer enabled, the Secret also needs `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and
    `AGENT_CID`. See [Credentials](#credentials).
-3. **Review the warnings** — each one names a key that was dropped or needs manual review.
-4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
+3. **Rotate the credentials after the upgrade** — the previous release revisions still store the
+   values the script removed. Rotate them, and optionally delete the old
+   `sh.helm.release.v1.<release>.v<N>` Secrets, keeping the current revision.
+4. **Review the warnings** — each one names a key that was dropped or needs manual review.
+5. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
    fails without it. The script prints the command as a next step.
-5. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
+6. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
    drops `falcon-sensor.node.hooks` and `falcon-sensor.node.cleanupOnly`, and never sets `cleanupOnly` in the
    migrated values. To remove FCG from the cluster permanently, uninstall FCG, then install a separate release with
    `falcon-clusterguard.cleanupOnly=true`, and delete the CRD. The script prints these commands as the last next

@@ -94,13 +94,14 @@ full list, including image analyzer API credentials.
    ```bash
    kubectl create namespace falcon-system
 
-   kubectl create secret generic falcon-secret -n falcon-system \
-     --from-literal=FALCONCTL_OPT_CID="$FALCON_CID"
+   # Write FALCONCTL_OPT_CID=<your-cid> to a file only you can read, then create the Secret from it.
+   umask 077; ${EDITOR:-vi} falcon.env
+   kubectl create secret generic falcon-secret -n falcon-system --from-env-file=falcon.env
+   rm falcon.env
 
+   # Create the image pull Secret from a Docker config.json that is logged in to the registry.
    kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
-     --docker-server=<registry> \
-     --docker-username=<username> \
-     --docker-password=<password>
+     --from-file=.dockerconfigjson=$HOME/.docker/config.json
    ```
 
 4. Install the chart. This deploys the FCG node sensor and clusterguard controller into
@@ -249,34 +250,44 @@ Unless you use `global.secretsStore`, set `global.falconSecret.enabled=true` and
 | `AGENT_CLIENT_SECRET`              | FCG image analyzer. Required when it's enabled.                              |
 | `AGENT_CID`                        | FCG image analyzer. Required when it's enabled.                              |
 
-FCG reads one secret, in the FCG namespace. Create it before you install:
+FCG reads one secret, in the FCG namespace. Create it before you install. Read the values from a file
+rather than the command line, so they don't end up in your shell history or the process list:
 
 ```bash
 export FALCON_SECRET_NAME=<your-falcon-secret-name>
 
 kubectl create namespace falcon-system
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID
-```
 
-When the image analyzer is enabled, add its keys to the same secret:
-
-```bash
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
-  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID \
-  --from-literal=AGENT_CLIENT_ID=<falcon-api-client-id> \
-  --from-literal=AGENT_CLIENT_SECRET=<falcon-api-client-secret> \
-  --from-literal=AGENT_CID=$FALCON_CID
+# falcon.env, one KEY=value per line:
+#   FALCONCTL_OPT_CID=<your-cid>
+# With the image analyzer enabled, also add:
+#   AGENT_CLIENT_ID=<api-client-id>
+#   AGENT_CLIENT_SECRET=<api-client-secret>
+#   AGENT_CID=<your-cid>
+umask 077; ${EDITOR:-vi} falcon.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env
+rm falcon.env
 ```
 
 The chart doesn't create image pull Secrets. If the registry requires authentication, create a
-docker-registry Secret in the same namespace:
+docker-registry Secret in the same namespace, from a Docker config.json that is logged in to the registry:
 
 ```bash
 kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
-  --docker-server=<registry> \
-  --docker-username=<username> \
-  --docker-password=<password>
+  --from-file=.dockerconfigjson=$HOME/.docker/config.json
+```
+
+The Falcon Container sensor's injected pods pull the sensor image with the same Secret, so create it in
+each namespace in `falcon-sensor.container.image.pullSecrets.namespaces` too, and set
+`falcon-sensor.container.image.pullSecrets.enable=true`.
+
+AITap reads the AI-DR collector token from a Secret in each AITap namespace. Create it from a file with
+the token, and set `falcon-sensor.container.aitap.useExistingSecret=true` and
+`falcon-sensor.container.aitap.aidrSecretName`:
+
+```bash
+kubectl create secret generic <aidr-secret-name> -n <aitap-namespace> \
+  --from-file=.collector-aidr-token=aidr-token.txt
 ```
 
 Then install with the secrets:
@@ -791,6 +802,22 @@ Either:
 - Migrate to FCG: upgrade with only the migrated values file, as shown in
   [Step 4](#step-4--apply-the-upgrade).
 - Stay on the LTS sensors: upgrade with `--version "~1.5"`; see [Sensor LTS](#sensor-lts).
+
+#### `falcon-platform doesn't accept credentials as Helm values`
+
+Your values set a credential, such as `global.falcon.cid`, that falcon-platform 2.x no longer
+accepts. The error lists each value to remove and where it goes instead. The upgrade made no changes
+to the cluster. Create the secrets (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)),
+then remove the values from your values file. The [migration script](#step-1--run-the-migration-script)
+removes them for you and prints the secrets to create.
+
+With `--reuse-values`, the credentials from the previous release come back. Upgrade with only your
+values file instead, as shown in [Step 4](#step-4--apply-the-upgrade).
+
+The previous release revisions still store the old values. After the upgrade, rotate the
+credentials that were set as values (API client secret, provisioning token, registry
+credentials, AI-DR collector token). To remove the old revisions, delete their
+`sh.helm.release.v1.<release>.v<N>` Secrets, keeping the current revision.
 
 #### `falcon-sensor.enabled=true deploys no sensor`
 

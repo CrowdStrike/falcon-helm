@@ -62,10 +62,10 @@ falconSecret:
 # Requires secrets-store-csi-driver and the appropriate provider addon to be installed.
 # One block configures every FCG workload:
 #   - Node sensor and clusterguard controller: FALCONCTL_OPT_CID (and optionally
-#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store rather than
-#     from falcon.cid or falconSecret.
+#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store instead of
+#     falconSecret.
 #   - Image Analyzer (when imageAnalyzer.enabled): AGENT_CLIENT_ID, AGENT_CLIENT_SECRET,
-#     and AGENT_CID (unless global.falcon.cid is set).
+#     and AGENT_CID.
 # Auth wiring (pod labels, serviceAccount annotations) is provider-specific and left to the
 # user via node/cluster/imageAnalyzer podLabels and serviceAccount.annotations.
 secretsStore:

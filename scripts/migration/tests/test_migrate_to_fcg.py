@@ -867,11 +867,14 @@ deployment: {enabled: true}
     def test_existing_secret_warns(self):
         _, _, warnings = self.iar("crowdstrikeConfig: {existingSecret: iar-secret}")
         self.assertTrue(warned(warnings, "existingSecret='iar-secret' has no FCG equivalent"))
+        self.assertFalse(warned(warnings, "crowdstrikeConfig.clientID/clientSecret"))
 
-    def test_client_id_with_falcon_secret_warns(self):
-        _, _, warnings = self.iar("crowdstrikeConfig: {clientID: a}",
-                                  "falcon-sensor: {falconSecret: {enabled: true, secretName: s}, node: {enabled: true}}")
-        self.assertTrue(warned(warnings, "clientSecret must be removed"))
+    def test_client_id_with_falcon_secret_adds_keys_to_that_secret(self):
+        out, _, _ = migrate("falcon-image-analyzer: {crowdstrikeConfig: {clientID: a, clientSecret: b}}\n"
+                            "falcon-sensor: {falconSecret: {enabled: true, secretName: s}, node: {enabled: true}}")
+        plan = mig.move_credentials_to_falcon_secret(out, [])
+        self.assertEqual((plan["secret"], plan["existing"]), ("s", True))
+        self.assertEqual(plan["keys"], ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"])
 
     def test_pull_auth_used_when_fcg_has_none(self):
         _, fcg, _ = self.iar("image: {pullSecret: iar-secret}", "falcon-sensor: {node: {enabled: true}}")
@@ -1528,6 +1531,29 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("--acknowledge-falcon-secret", result.stderr)
 
+    def test_pull_json_alone_requires_the_acknowledgment(self):
+        f = self.write("platform.yaml", "global: {falconSecret: {enabled: true, secretName: mine}}\n"
+                       "falcon-sensor: {node: {enabled: true, image: {registryConfigJSON: e30=}}}\n")
+        result = run_cli("--platform-values", f, "--dry-run", ack=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system", result.stderr)
+        self.assertNotIn("kubectl create secret generic", result.stderr)
+
+    def test_written_output_prints_the_pull_secret_command(self):
+        f = self.write("platform.yaml", "global: {falconSecret: {enabled: true, secretName: mine}}\n"
+                       "falcon-sensor: {node: {enabled: true, image: {registryConfigJSON: e30=}}}\n")
+        result = run_cli("--platform-values", f, "--output", str(self.tmp / "out.yaml"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("kubectl create secret docker-registry crowdstrike-pull-secret", result.stdout)
+
+    def test_commands_read_credentials_from_files(self):
+        f = self.write("platform.yaml", FULL_PLATFORM_VALUES)
+        result = run_cli("--platform-values", f, "--dry-run", ack=False)
+        self.assertNotIn("--from-literal", result.stderr)
+        self.assertNotIn("--docker-password", result.stderr)
+        self.assertIn("--from-env-file=falcon.env", result.stderr)
+        self.assertIn("rotate these credentials", result.stderr)
+
     def test_individual_sensor_only_disables_kac_and_iar(self):
         sensor = self.write("sensor.yaml", "node: {enabled: true}\n")
         result = run_cli("--sensor-values", sensor, "--dry-run")
@@ -2081,6 +2107,105 @@ class TestValidate(unittest.TestCase):
         self.assertIn("were still written to", bad.stderr)
         self.assertTrue((self.tmp / "v.fcg-migrated.yaml").exists())
         self.assertNotIn("Next steps", bad.stdout)
+
+
+class TestSecretPlan(unittest.TestCase):
+    """move_credentials_to_falcon_secret() output, and the commands falcon_secret_requirement() prints."""
+
+    def plan(self, text):
+        out, _, _ = migrate(text)
+        return out, mig.move_credentials_to_falcon_secret(out, [])
+
+    def test_container_pull_secret_is_named_and_needed_in_injected_namespaces(self):
+        out, plan = self.plan("""
+global: {falcon: {cid: x}}
+falcon-sensor:
+  node: {enabled: true}
+  container:
+    enabled: true
+    image: {pullSecrets: {enable: true, namespaces: "app1,app2", registryConfigJSON: e30=}}
+""")
+        pull = out["falcon-sensor"]["container"]["image"]["pullSecrets"]
+        self.assertEqual(pull["name"], "crowdstrike-pull-secret")
+        self.assertNotIn("registryConfigJSON", pull)
+        self.assertEqual(plan["pull_namespaces"], ["app1", "app2"])
+        text = mig.falcon_secret_requirement(plan)
+        for ns in ("falcon-system", "app1", "app2"):
+            self.assertIn(f"docker-registry crowdstrike-pull-secret -n {ns}", text)
+
+    def test_container_pull_all_namespaces_is_called_out(self):
+        _, plan = self.plan("""
+global: {falcon: {cid: x}}
+falcon-sensor:
+  node: {enabled: true}
+  container: {enabled: true, image: {pullSecrets: {enable: true, allNamespaces: true, registryConfigJSON: e30=}}}
+""")
+        self.assertTrue(plan["pull_all_namespaces"])
+        self.assertIn("allNamespaces is set", mig.falcon_secret_requirement(plan))
+
+    def test_container_sensor_without_global_gets_its_own_falcon_secret(self):
+        out, plan = self.plan("falcon-sensor: {falcon: {cid: x}, node: {enabled: true}, container: {enabled: true}}")
+        self.assertNotIn("global", out)
+        self.assertEqual(plain(out["falcon-sensor"]["falconSecret"]), {"enabled": True, "secretName": "falcon-secret"})
+        self.assertEqual(plain(out["falcon-clusterguard"]["falconSecret"]),
+                         {"enabled": True, "secretName": "falcon-secret"})
+
+    def test_secrets_store_gets_no_falcon_secret(self):
+        out, plan = self.plan("""
+falcon-sensor: {secretsStore: {enabled: true, provider: azure}, node: {enabled: true}}
+falcon-image-analyzer: {crowdstrikeConfig: {clientID: a, clientSecret: b}}
+""")
+        self.assertNotIn("falconSecret", out["falcon-clusterguard"])
+        self.assertTrue(plan["secrets_store"])
+        self.assertEqual(plan["keys"], ["falcon-client-id", "falcon-client-secret", "falcon-cid"])
+        text = mig.falcon_secret_requirement(plan)
+        self.assertIn("Add these objects to your secret store", text)
+        self.assertNotIn("kubectl create secret generic", text)
+
+    def test_iar_from_existing_secret_lists_every_iar_key(self):
+        _, plan = self.plan("""
+falcon-sensor: {falcon: {cid: x}, node: {enabled: true}}
+falcon-image-analyzer: {enabled: true, crowdstrikeConfig: {existingSecret: iar-secret}}
+""")
+        self.assertEqual(plan["keys"], ["FALCONCTL_OPT_CID", "AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"])
+
+    def test_iar_only_change_adds_the_cid_to_a_new_secret(self):
+        _, plan = self.plan("falcon-sensor: {node: {enabled: true}}\n"
+                            "falcon-image-analyzer: {crowdstrikeConfig: {clientID: a, clientSecret: b}}")
+        self.assertEqual(plan["keys"][0], "FALCONCTL_OPT_CID")
+        self.assertFalse(plan["existing"])
+
+    def test_existing_secret_gets_keys_added_instead_of_created(self):
+        _, plan = self.plan("""
+global: {falconSecret: {enabled: true, secretName: mine}}
+falcon-sensor: {node: {enabled: true}}
+falcon-image-analyzer: {crowdstrikeConfig: {clientID: a, clientSecret: b}}
+""")
+        text = mig.falcon_secret_requirement(plan)
+        self.assertIn("Add the keys to your existing Secret mine", text)
+        self.assertIn("--dry-run=client -o yaml | kubectl apply -f -", text)
+        self.assertNotIn("FALCONCTL_OPT_CID=<value>", text)
+
+    def test_commands_use_the_fcg_namespace(self):
+        _, plan = self.plan("falcon-sensor: {namespaceOverride: falcon-node, falcon: {cid: x}, node: {enabled: true}}")
+        self.assertIn("kubectl create secret generic falcon-secret -n falcon-node", mig.falcon_secret_requirement(plan))
+
+    def test_aitap_token_moves_to_an_existing_secret(self):
+        out, plan = self.plan("""
+global: {falconSecret: {enabled: true, secretName: mine}}
+falcon-sensor:
+  node: {enabled: true}
+  container: {enabled: true, aitap: {enabled: true, namespaces: "ai1,ai2", aidrCollectorApiToken: FAKEAIDR}}
+""")
+        aitap = out["falcon-sensor"]["container"]["aitap"]
+        self.assertNotIn("aidrCollectorApiToken", aitap)
+        self.assertIs(aitap["useExistingSecret"], True)
+        self.assertEqual(aitap["aidrSecretName"], "falcon-aitap-aidr-secret")
+        self.assertTrue(plan["required"])
+        text = mig.falcon_secret_requirement(plan)
+        for ns in ("ai1", "ai2"):
+            self.assertIn(f"generic falcon-aitap-aidr-secret -n {ns}", text)
+        self.assertNotIn("FAKEAIDR", text)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ python3 scripts/migration/migrate-to-fcg.py --interactive
 
 **Umbrella chart mode** — single `falcon-platform` values file:
 ```bash
-python3 scripts/migration/migrate-to-fcg.py --platform-values my-platform-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag>
+python3 scripts/migration/migrate-to-fcg.py --platform-values my-platform-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --acknowledge-falcon-secret
 ```
 
 **Individual charts mode** — separate values files per chart:
@@ -51,7 +51,8 @@ python3 scripts/migration/migrate-to-fcg.py \
   --kac-values my-kac-values.yaml \
   [--iar-values my-iar-values.yaml] \
   --fcg-image-repo <fcg-repo> \
-  --fcg-image-tag <fcg-tag>
+  --fcg-image-tag <fcg-tag> \
+  --acknowledge-falcon-secret
 ```
 
 `--kac-values` and `--iar-values` are optional in individual charts mode. Values files are
@@ -60,21 +61,22 @@ invocation), not nested under subchart name prefixes.
 
 ### Options
 
-| Flag                  | Description                                                                                                                                          |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--interactive`       | Run the interactive migration wizard                                                                                                                 |
-| `--platform-values`   | Path to `falcon-platform` umbrella values file                                                                                                       |
-| `--sensor-values`     | Path to standalone `falcon-sensor` values file                                                                                                       |
-| `--kac-values`        | Path to standalone `falcon-kac` values file                                                                                                          |
-| `--iar-values`        | Path to standalone `falcon-image-analyzer` values file                                                                                               |
-| `--fcg-image-repo`    | FCG image repository, without a tag. Prompted for when not set. No default until FCG is generally available                                          |
-| `--fcg-image-tag`     | FCG image tag. If neither `--fcg-image-tag` nor `--fcg-image-digest` is set, the script prompts for one. No default until FCG is generally available |
-| `--fcg-image-digest`  | FCG image digest (`sha256:` followed by 64 hex characters). FCG uses it in place of the tag                                                          |
-| `--admission-control` | Override `falcon-clusterguard.clusterguardController.admissionControl.enabled` (`true`/`false`)                                                      |
-| `--image-analyzer`    | Override `falcon-clusterguard.imageAnalyzer.enabled` (`true`/`false`)                                                                                |
-| `--output`            | Path for migrated output file. Defaults to `<input>.fcg-migrated.yaml`                                                                               |
-| `--dry-run`           | Print the migrated YAML to stdout without writing any file                                                                                           |
-| `--validate [CHART]`  | Render the migrated `falcon-clusterguard` values with `helm template` to check them. `CHART` defaults to the chart in this repository. Requires helm |
+| Flag                          | Description                                                                                                                                                             |
+|-------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--interactive`               | Run the interactive migration wizard                                                                                                                                    |
+| `--platform-values`           | Path to `falcon-platform` umbrella values file                                                                                                                          |
+| `--sensor-values`             | Path to standalone `falcon-sensor` values file                                                                                                                          |
+| `--kac-values`                | Path to standalone `falcon-kac` values file                                                                                                                             |
+| `--iar-values`                | Path to standalone `falcon-image-analyzer` values file                                                                                                                  |
+| `--fcg-image-repo`            | FCG image repository, without a tag. Prompted for when not set. No default until FCG is generally available                                                             |
+| `--fcg-image-tag`             | FCG image tag. If neither `--fcg-image-tag` nor `--fcg-image-digest` is set, the script prompts for one. No default until FCG is generally available                    |
+| `--fcg-image-digest`          | FCG image digest (`sha256:` followed by 64 hex characters). FCG uses it in place of the tag                                                                             |
+| `--admission-control`         | Override `falcon-clusterguard.clusterguardController.admissionControl.enabled` (`true`/`false`)                                                                         |
+| `--image-analyzer`            | Override `falcon-clusterguard.imageAnalyzer.enabled` (`true`/`false`)                                                                                                   |
+| `--acknowledge-falcon-secret` | Confirm that you'll create and manage the Secret for the credentials the script removes. Required when the input has plain credentials. See [Credentials](#credentials) |
+| `--output`                    | Path for migrated output file. Defaults to `<input>.fcg-migrated.yaml`                                                                                                  |
+| `--dry-run`                   | Print the migrated YAML to stdout without writing any file                                                                                                              |
+| `--validate [CHART]`          | Render the migrated `falcon-clusterguard` values with `helm template` to check them. `CHART` defaults to the chart in this repository. Requires helm                    |
 
 ## Interactive wizard
 
@@ -133,11 +135,15 @@ The wizard checks whether `falcon-image-analyzer` is present in your values and 
 `falcon-image-analyzer.enabled` is set, then prompts accordingly. Your answer is written to
 `falcon-clusterguard.imageAnalyzer.enabled` — the image analyzer now runs inside FCG.
 
+If your values set credentials as plain values, the wizard then prints the Secret that you need to
+create and asks you to type `yes` to confirm that you'll manage it. Any other answer exits without
+writing a file. See [Credentials](#credentials).
+
 ### Overriding wizard prompts with CLI flags
 
-`--fcg-image-repo`, `--fcg-image-tag`, `--fcg-image-digest`, `--admission-control`, and
-`--image-analyzer` skip their corresponding wizard prompts when passed alongside `--interactive`. The flag
-value is used directly and the step simply confirms it:
+`--fcg-image-repo`, `--fcg-image-tag`, `--fcg-image-digest`, `--admission-control`,
+`--image-analyzer`, and `--acknowledge-falcon-secret` skip their corresponding wizard prompts when
+passed alongside `--interactive`. The flag value is used directly and the step simply confirms it:
 
 ```bash
 # Skip the admission control and image analyzer prompts entirely
@@ -155,7 +161,7 @@ python3 scripts/migration/migrate-to-fcg.py --interactive --fcg-image-tag "8.15.
 
 ```bash
 # Umbrella chart mode
-python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --dry-run
+python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --acknowledge-falcon-secret --dry-run
 
 # Individual charts mode
 python3 scripts/migration/migrate-to-fcg.py \
@@ -163,6 +169,7 @@ python3 scripts/migration/migrate-to-fcg.py \
   --kac-values kac-values.yaml \
   --fcg-image-repo <fcg-repo> \
   --fcg-image-tag <fcg-tag> \
+  --acknowledge-falcon-secret \
   --dry-run
 ```
 
@@ -172,15 +179,19 @@ Review the output and any warnings printed to stderr before proceeding.
 
 ```bash
 # Umbrella chart mode (output: my-values.fcg-migrated.yaml)
-python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag>
+python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --acknowledge-falcon-secret
 
 # Individual charts mode (output: sensor-values.fcg-migrated.yaml)
 python3 scripts/migration/migrate-to-fcg.py \
   --sensor-values sensor-values.yaml \
   --kac-values kac-values.yaml \
   --fcg-image-repo <fcg-repo> \
-  --fcg-image-tag <fcg-tag>
+  --fcg-image-tag <fcg-tag> \
+  --acknowledge-falcon-secret
 ```
+
+When the script writes the file, it prints the `kubectl create secret` commands for the Secrets you
+need. Create them in the FCG namespace before you upgrade. See [Credentials](#credentials).
 
 Use `--admission-control` and `--image-analyzer` to override those settings without
 editing the output file:
@@ -190,6 +201,7 @@ python3 scripts/migration/migrate-to-fcg.py \
   --platform-values my-values.yaml \
   --fcg-image-repo <fcg-repo> \
   --fcg-image-tag <fcg-tag> \
+  --acknowledge-falcon-secret \
   --admission-control true \
   --image-analyzer false
 ```
@@ -266,13 +278,13 @@ before changing the cluster.
 | `falcon-sensor.node.clusterName`                                                                                | `falcon-clusterguard.clusterName`                                            | Moved to the chart root, shared by all FCG components; takes precedence over kac and image analyzer                                                                                                         |
 | `falcon-sensor.node.gke.*`                                                                                      | `falcon-clusterguard.gke.*`                                                  | `autopilot` and the WorkloadAllowlist versions; moved to the chart root                                                                                                                                     |
 | `falcon-sensor.serviceAccount.*`                                                                                | `falcon-clusterguard.nodeSensor.serviceAccount.*`                            | Moved under `nodeSensor.`; old name preserved                                                                                                                                                               |
-| `falcon-sensor.falcon.*`                                                                                        | `falcon-clusterguard.falcon.*`                                               | Identical structure                                                                                                                                                                                         |
+| `falcon-sensor.falcon.*`                                                                                        | `falcon-clusterguard.falcon.*`                                               | Identical structure, except `cid` and `provisioning_token`, which move to the `falconSecret` Secret (see [Credentials](#credentials))                                                                       |
 | `falcon-sensor.falconSecret.*`                                                                                  | `falcon-clusterguard.falconSecret.*`                                         | Identical structure                                                                                                                                                                                         |
 | `falcon-sensor.secretsStore.*`                                                                                  | `falcon-clusterguard.secretsStore.*`                                         | Sensor takes precedence over kac                                                                                                                                                                            |
 | `falcon-sensor.node.openshift.*`                                                                                | `falcon-clusterguard.openshift.*`                                            | Moved to chart root                                                                                                                                                                                         |
 | `falcon-sensor.node.openshift.sccName`                                                                          | `falcon-clusterguard.openshift.nodeSCCName`                                  | Renamed. An empty value, the old default, is dropped                                                                                                                                                        |
 | `falcon-sensor.node.image.pullSecrets`                                                                          | `falcon-clusterguard.image.pullSecret`                                       | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                                                                                  |
-| `falcon-sensor.node.image.registryConfigJSON`                                                                   | `falcon-clusterguard.image.registryConfigJSON`                               | Pull auth comes from one chart: the sensor if it sets `pullSecrets` or `registryConfigJSON`, otherwise kac                                                                                                  |
+| `falcon-sensor.node.image.registryConfigJSON`                                                                   | `falcon-clusterguard.image.pullSecret`                                       | Removed from the values. The script sets `pullSecret: crowdstrike-pull-secret`; create that docker-registry Secret (see [Credentials](#credentials))                                                        |
 | `falcon-kac.admissionControl.enabled`                                                                           | `falcon-clusterguard.clusterguardController.admissionControl.enabled`        | Creates the ValidatingWebhookConfiguration; **old default was `true`, new default is `false`** — always written explicitly                                                                                  |
 | `falcon-kac.enabled: false`                                                                                     | `falcon-clusterguard.clusterguardController.admissionControl.enabled: false` | KAC wasn't deployed, so the webhook stays off. The clusterguard controller still runs for cluster visibility                                                                                                |
 | `falcon-kac.clusterName`                                                                                        | `falcon-clusterguard.clusterName`                                            | Only if the sensor sets no cluster name; a conflict prints a warning                                                                                                                                        |
@@ -295,14 +307,15 @@ before changing the cluster.
 | `falcon-image-analyzer.securityContext`                                                                         | `falcon-clusterguard.imageAnalyzer.securityContext`                          | DaemonSet mode only — the standalone chart ignores it in Deployment mode                                                                                                                                    |
 | `falcon-image-analyzer.azure.*`                                                                                 | `falcon-clusterguard.azure.*`                                                | Moved to the chart root                                                                                                                                                                                     |
 | `falcon-image-analyzer.gcp.enabled`                                                                             | `falcon-clusterguard.gke.enabled`                                            | `true` only if `gcp.enabled` was `true`; Autopilot alone does not set it                                                                                                                                    |
-| `falcon-image-analyzer.crowdstrikeConfig.*`                                                                     | `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.*`                      | `clientID`, `clientSecret`, `agentRegion`, `agentMaxConsumerThreads`, `enableKlogs`; `agentRuntime` and `agentRuntimeSocket` in DaemonSet mode only                                                         |
+| `falcon-image-analyzer.crowdstrikeConfig.*`                                                                     | `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.*`                      | `agentRegion`, `agentMaxConsumerThreads`, `enableKlogs`; `agentRuntime` and `agentRuntimeSocket` in DaemonSet mode only                                                                                     |
 | `falcon-image-analyzer.crowdstrikeConfig.clusterName`                                                           | `falcon-clusterguard.clusterName`                                            | Only if sensor and kac set no cluster name; a conflict prints a warning                                                                                                                                     |
-| `falcon-image-analyzer.crowdstrikeConfig.cid`                                                                   | `falcon-clusterguard.falcon.cid`                                             | Only if neither `falcon.cid` nor `global.falcon.cid` is set                                                                                                                                                 |
+| `falcon-image-analyzer.crowdstrikeConfig.cid`                                                                   | `falconSecret` Secret (`FALCONCTL_OPT_CID`, `AGENT_CID`)                     | Removed from the values. A CID that differs from `falcon.cid` or `global.falcon.cid` prints a warning                                                                                                       |
+| `falcon-image-analyzer.crowdstrikeConfig.clientID`/`clientSecret`                                               | `falconSecret` Secret (`AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`)             | Removed from the values. The script adds `AGENT_CID` to the Secret it asks you to create                                                                                                                    |
 | `falcon-image-analyzer.image.pullSecret`                                                                        | `falcon-clusterguard.image.pullSecret`                                       | Only if sensor and kac set no image pull auth                                                                                                                                                               |
-| `falcon-image-analyzer.image.registryConfigJSON`                                                                | `falcon-clusterguard.image.registryConfigJSON`                               | Only if sensor and kac set no image pull auth                                                                                                                                                               |
+| `falcon-image-analyzer.image.registryConfigJSON`                                                                | `falcon-clusterguard.image.pullSecret`                                       | Removed from the values, as for the sensor's `registryConfigJSON`. Only if sensor and kac set no image pull auth                                                                                            |
 | `falcon-image-analyzer.openshift.enabled`/`createSCC`                                                           | `falcon-clusterguard.openshift.*`                                            | Lowest precedence after sensor and kac                                                                                                                                                                      |
 | `falcon-image-analyzer.openshift.sccName`                                                                       | `falcon-clusterguard.openshift.iarSCCName`                                   | Renamed                                                                                                                                                                                                     |
-| `global.*`                                                                                                      | `global.*`                                                                   | Unchanged                                                                                                                                                                                                   |
+| `global.*`                                                                                                      | `global.*`                                                                   | Unchanged, except `global.falcon.cid` and `global.containerRegistry.configJSON` (see [Credentials](#credentials))                                                                                           |
 
 ### Renames
 
@@ -344,11 +357,45 @@ There is no default repository, tag, or digest yet. The repository can't include
 available. A digest without the `sha256:` prefix is written with it. If you pass both, both are
 written and FCG uses the digest.
 
-Image pull auth is taken from one chart, because FCG rejects `pullSecret` and `registryConfigJSON`
-together: `falcon-sensor.node.image` if it sets `pullSecrets` or `registryConfigJSON`, otherwise
-`falcon-kac.image`. `pullSecrets` is written as FCG's `pullSecret`. `pullPolicy` is carried over the
-same way. An image `digest` is dropped with a warning, because it identifies the old image and FCG
-would use it in place of the tag.
+Image pull auth is taken from one chart: `falcon-sensor.node.image` if it sets `pullSecrets` or
+`registryConfigJSON`, otherwise `falcon-kac.image`. `pullSecrets` is written as FCG's `pullSecret`. A
+`registryConfigJSON` is removed and replaced by `pullSecret: crowdstrike-pull-secret`, a docker-registry
+Secret that you create (see [Credentials](#credentials)). `pullPolicy` is carried over the same way. An
+image `digest` is dropped with a warning, because it identifies the old image and FCG would use it in
+place of the tag.
+
+### Credentials
+
+FCG and `falcon-platform` 2.x don't accept credentials as Helm values, because Helm stores release
+values unencrypted. The script removes these values from the output:
+
+- `falcon.cid`, `falcon.provisioning_token`, and `global.falcon.cid`
+- `imageAnalyzer.crowdstrikeConfig.clientID` and `clientSecret`
+- `image.registryConfigJSON` and `global.containerRegistry.configJSON`
+- In `falcon-platform` files, `falcon-sensor.falcon.cid`, `falcon-sensor.falcon.provisioning_token`, and
+  `falcon-sensor.container.image.pullSecrets.registryConfigJSON`
+
+In their place, it sets `falconSecret` (`enabled: true`, `secretName: falcon-secret`) on
+`falcon-clusterguard`, and on `global` for `falcon-platform` files. If the input already names a
+`falconSecret`, the script keeps that name. A removed registry config JSON is replaced by
+`pullSecret: crowdstrike-pull-secret`.
+
+You create and manage these Secrets, so the script requires you to confirm it: pass
+`--acknowledge-falcon-secret`, or type `yes` when the wizard asks. Without it, the script writes
+nothing, exits with status 1, and prints the commands to run, with `<value>` placeholders instead of
+your credentials. For the [Example](#example) input:
+
+```
+  kubectl create secret generic falcon-secret -n <fcg-namespace> \
+    --from-literal=AGENT_CLIENT_ID=<value> \
+    --from-literal=AGENT_CLIENT_SECRET=<value> \
+    --from-literal=FALCONCTL_OPT_CID=<value> \
+    --from-literal=AGENT_CID=<value>
+```
+
+The keys listed match the credentials found in the input. When a registry config JSON was removed, it
+also prints a `kubectl create secret docker-registry crowdstrike-pull-secret` command. After a
+successful run that writes a file, the script prints the same commands again.
 
 ### Deprecated keys
 
@@ -433,7 +480,7 @@ the migrated values with `helm template` before you upgrade:
 
 ```bash
 python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml \
-  --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --validate
+  --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --acknowledge-falcon-secret --validate
 ```
 
 `--validate` uses the chart in this repository. To use another copy, pass its path or name, for
@@ -442,7 +489,7 @@ helm's error and exits with status 1. The migrated file is still written, so you
 
 The `falcon-clusterguard` block is rendered on its own, with `global.*` from the same file. Settings
 you passed with `--set` when you installed aren't in the values file, so add them to the file
-first; otherwise helm may report them missing, such as the Falcon CID.
+first; otherwise helm may report them missing.
 
 ## Reading the output
 
@@ -475,9 +522,10 @@ falcon-clusterguard:
 ## After migration
 
 1. **Review the full diff** before applying to a production cluster.
-2. **Confirm image analyzer credentials** — if `falcon-clusterguard.falconSecret` or `secretsStore`
-   is enabled, the image analyzer reads its client ID and secret from there, so
-   `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
+2. **Create the credentials Secrets** — before you upgrade, create the `falconSecret` Secret, and the
+   pull Secret if the script set one, in the FCG namespace. Use the commands the script prints. With
+   the image analyzer enabled, the Secret also needs `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and
+   `AGENT_CID`. See [Credentials](#credentials).
 3. **Review the warnings** — each one names a key that was dropped or needs manual review.
 4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
    fails without it. The script prints the command as a next step.
@@ -527,18 +575,22 @@ falcon-image-analyzer:
     clientSecret: "<falcon-api-client-secret>"
 ```
 
+The input sets the CID and image analyzer credentials as plain values, so the command includes
+`--acknowledge-falcon-secret`. The output points FCG at the `falcon-secret` Secret instead.
+
 Run:
 ```bash
 python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml \
   --fcg-image-repo registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard \
-  --fcg-image-tag 8.14.0-12345-1 --dry-run
+  --fcg-image-tag 8.14.0-12345-1 --acknowledge-falcon-secret --dry-run
 ```
 
 Output:
 ```yaml
 global:
-  falcon:
-    cid: 1234567890ABCDEF1234567890ABCDEF-12
+  falconSecret:
+    enabled: true
+    secretName: falcon-secret
 
 # falcon-sensor.node is deprecated — replaced by falcon-clusterguard.nodeSensor.*
 # falcon-kac is deprecated — replaced by falcon-clusterguard.clusterguardController.*
@@ -578,9 +630,9 @@ falcon-clusterguard:
 
   imageAnalyzer:
     enabled: true
-    crowdstrikeConfig:
-      clientID: "<falcon-api-client-id>"
-      clientSecret: "<falcon-api-client-secret>"
+  falconSecret:
+    enabled: true
+    secretName: falcon-secret
 ```
 
 ## Running the tests

@@ -33,8 +33,6 @@ spec:
           check_pods_running "node cleanup" "{{ $cleanupSelector }}"
           {{- if include "falcon-clusterguard.imagePullSecret" . }}
           check_pods "imagePullSecrets" "{.spec.imagePullSecrets[*].name}" "{{ include "falcon-clusterguard.imagePullSecret" . }}"
-          {{- else if include "falcon-clusterguard.registryConfigJson" . }}
-          check_pods "imagePullSecrets" "{.spec.imagePullSecrets[*].name}" "{{ include "falcon-clusterguard.pullSecretName" . }}"
           {{- end }}
 
           echo "--- Checking the cleanup completed on every node ---"

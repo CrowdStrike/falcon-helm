@@ -1,6 +1,5 @@
 {{- if .Values.cleanupOnly }}
   {{- $imagePullSecret := include "falcon-clusterguard.imagePullSecret" . }}
-  {{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -61,14 +60,9 @@ spec:
         {{ $key }}: {{ $value | quote }}
         {{- end }}
     spec:
-      {{- if or $imagePullSecret $registryConfigJson }}
+      {{- with $imagePullSecret }}
       imagePullSecrets:
-        {{- if $imagePullSecret }}
-        - name: {{ $imagePullSecret }}
-        {{- end }}
-        {{- if $registryConfigJson }}
-        - name: {{ include "falcon-clusterguard.pullSecretName" . }}
-        {{- end }}
+        - name: {{ . }}
       {{- end }}
       {{- with .Values.nodeSensor.daemonset.tolerations }}
       tolerations:

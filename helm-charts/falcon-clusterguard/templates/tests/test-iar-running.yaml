@@ -83,10 +83,6 @@ spec:
               "{.spec.containers[?(@.name==\"${CONTAINER}\")].env[?(@.name==\"${VAR}\")].valueFrom.secretKeyRef.name}" \
               "{{ include "falcon-clusterguard.iarCsiSecretName" . }}"
           done
-          {{- else if include "falcon-clusterguard.iarShouldCreateClientCredsInSecret" . | eq "true" }}
-          check_secret_keys "${IAR_NAME}" AGENT_CLIENT_ID AGENT_CLIENT_SECRET AGENT_CID
-          check_pods "envFrom Secret" \
-            "{.spec.containers[?(@.name==\"${CONTAINER}\")].envFrom[?(@.secretRef.name==\"${IAR_NAME}\")].secretRef.name}" "${IAR_NAME}"
           {{- else }}
           echo "Credentials come from falconSecret; see the test-existing-secret test"
           {{- end }}

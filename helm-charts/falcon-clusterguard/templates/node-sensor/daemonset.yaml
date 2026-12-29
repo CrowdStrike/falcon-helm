@@ -1,6 +1,5 @@
 {{- if (include "falcon-clusterguard.nodeSensorEnabled" . | eq "true") }}
 {{- $imagePullSecretName := include "falcon-clusterguard.imagePullSecret" . -}}
-{{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . -}}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -54,16 +53,9 @@ spec:
         {{ $key }}: {{ $value | quote }}
         {{- end }}
     spec:
-      {{- if and (len $imagePullSecretName) (len $registryConfigJson) }}
-      {{- fail "image.pullSecret and image.registryConfigJSON cannot be used together." }}
-      {{- else if or (len $imagePullSecretName) (len $registryConfigJson) }}
+      {{- with $imagePullSecretName }}
       imagePullSecrets:
-        {{- if len $imagePullSecretName }}
-        - name: {{ $imagePullSecretName }}
-        {{- end }}
-        {{- if len $registryConfigJson }}
-        - name: {{ include "falcon-clusterguard.pullSecretName" . }}
-        {{- end }}
+        - name: {{ . }}
       {{- end }}
       {{- with .Values.nodeSensor.daemonset.tolerations }}
       tolerations:

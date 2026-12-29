@@ -34,10 +34,8 @@ Namespace: {{ include "falcon-clusterguard.namespace" . }}
 Version:   {{ .Chart.AppVersion }}
 {{- if include "falcon-clusterguard.csiEnabled" . | eq "true" }}
 Falcon CID: Secrets Store CSI ({{ include "falcon-clusterguard.csiSecretName" . }})
-{{- else if include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
-Falcon CID: existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
 {{- else }}
-Falcon CID: Helm values (falcon.cid)
+Falcon CID: existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
 {{- end }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -115,10 +113,8 @@ FALCON IMAGE ANALYZER CONFIGURATION
   Agent Service: {{ include "falcon-clusterguard.iarAgentService" . }}.{{ include "falcon-clusterguard.namespace" . }}.svc:443
   {{- if include "falcon-clusterguard.csiEnabled" . | eq "true" }}
   Credentials:   Secrets Store CSI ({{ include "falcon-clusterguard.iarCsiSecretName" . }})
-  {{- else if include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
-  Credentials:   existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
   {{- else }}
-  Credentials:   chart-managed secret ({{ include "falcon-clusterguard.iarName" . }})
+  Credentials:   existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
   {{- end }}
   {{- if .Values.certManager.enabled }}
   TLS:           issued by cert-manager ({{ include "falcon-clusterguard.iarName" . }}-tls)

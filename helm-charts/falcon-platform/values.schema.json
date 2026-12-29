@@ -20,15 +20,7 @@
           "description": "Global Falcon configuration",
           "properties": {
             "cid": {
-              "type": [
-                "null",
-                "string"
-              ],
-              "description": "Falcon Customer ID (CID) - required for all components",
-              "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-              "example": [
-                "1234567890ABCDEF1234567890ABCDEF-12"
-              ]
+              "description": "Not supported. Set the CID in global.falconSecret or global.secretsStore."
             }
           }
         },
@@ -56,8 +48,7 @@
               "description": "Existing Kubernetes docker registry secret for accessing private registries"
             },
             "configJSON": {
-              "type": "string",
-              "description": "Base64 encoded docker config json for accessing private registries"
+              "description": "Not supported. Set global.containerRegistry.pullSecret to an existing docker-registry Secret."
             }
           }
         },

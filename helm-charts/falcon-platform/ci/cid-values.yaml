@@ -1,3 +1,4 @@
 global:
-  falcon:
-    cid: 1234567890ABCDEF1234567890ABCDEF-12
+  falconSecret:
+    enabled: true
+    secretName: falcon-secret

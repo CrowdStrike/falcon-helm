@@ -112,3 +112,31 @@ after validateNoLTSComponents, so node mode gets the LTS error.
 {{- fail "falcon-sensor.enabled=true deploys no sensor: set falcon-sensor.container.enabled=true to deploy the Falcon Container sensor, or set falcon-sensor.enabled=false." -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+Fail when the values set a Falcon or registry credential. falcon-platform only reads them from self-managed
+secrets (global.falconSecret, global.secretsStore, global.containerRegistry.pullSecret), because Helm
+stores release values unencrypted.
+*/}}
+{{- define "falcon-platform.validateNoPlainTextCredentials" -}}
+{{- $fcg := index .Values "falcon-clusterguard" | default dict -}}
+{{- $sensor := index .Values "falcon-sensor" | default dict -}}
+{{- $set := list -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $set = append $set "global.falcon.cid: put FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
+{{- if ($fcg.falcon).cid -}}{{- $set = append $set "falcon-clusterguard.falcon.cid: use global.falconSecret" -}}{{- end -}}
+{{- if ($fcg.falcon).provisioning_token -}}{{- $set = append $set "falcon-clusterguard.falcon.provisioning_token: use global.falconSecret" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientID -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID: use global.falconSecret" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientSecret -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret: use global.falconSecret" -}}{{- end -}}
+{{- if ($fcg.image).registryConfigJSON -}}{{- $set = append $set "falcon-clusterguard.image.registryConfigJSON: use global.containerRegistry.pullSecret" -}}{{- end -}}
+{{- if ($sensor.falcon).cid -}}{{- $set = append $set "falcon-sensor.falcon.cid: use global.falconSecret" -}}{{- end -}}
+{{- if ($sensor.falcon).provisioning_token -}}{{- $set = append $set "falcon-sensor.falcon.provisioning_token: use global.falconSecret" -}}{{- end -}}
+{{- if (($sensor.container).image).pullSecrets -}}{{- if ((($sensor.container).image).pullSecrets).registryConfigJSON -}}{{- $set = append $set "falcon-sensor.container.image.pullSecrets.registryConfigJSON: use global.containerRegistry.pullSecret" -}}{{- end -}}{{- end -}}
+{{- if $set -}}
+{{- fail (printf `
+
+falcon-platform doesn't accept credentials as Helm values, because Helm stores release values unencrypted. Remove these values:
+  - %s
+See "Using Existing Kubernetes Secrets" in the falcon-platform README.` (join "\n  - " $set)) -}}
+{{- end -}}
+{{- end }}

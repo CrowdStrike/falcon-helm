@@ -56,7 +56,6 @@
   {{- $falconSecretName := include "falcon-clusterguard.falconSecretName" . }}
   {{- $csiEnabled := include "falcon-clusterguard.csiEnabled" . | eq "true" }}
   {{- $imagePullSecret := include "falcon-clusterguard.imagePullSecret" . }}
-  {{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . }}
 {{- /* With certManager.enabled, cert-manager writes these Secrets from certificate.yaml. */}}
 {{- if not $certManager }}
 apiVersion: v1
@@ -165,14 +164,9 @@ spec:
         {{ $key }}: {{ $value | quote }}
         {{- end }}
     spec:
-      {{- if or $imagePullSecret $registryConfigJson }}
+      {{- with $imagePullSecret }}
       imagePullSecrets:
-        {{- if $imagePullSecret }}
-        - name: {{ $imagePullSecret }}
-        {{- end }}
-        {{- if $registryConfigJson }}
-        - name: {{ include "falcon-clusterguard.pullSecretName" . }}
-        {{- end }}
+        - name: {{ . }}
       {{- end }}
       nodeSelector:
         kubernetes.io/os: linux

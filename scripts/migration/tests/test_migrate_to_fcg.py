@@ -61,6 +61,13 @@ def migrate(text, **kwargs):
     return out, out["falcon-clusterguard"], warnings
 
 
+def migrate_for_install(text, **kwargs):
+    """Like migrate(), plus the plain-text credential removal the CLI applies before it writes the output."""
+    out, fcg, warnings = migrate(text, **kwargs)
+    mig.move_credentials_to_falcon_secret(out, warnings)
+    return out, out["falcon-clusterguard"], warnings
+
+
 def plain(obj):
     """Convert ruamel containers to plain dicts and lists for comparisons."""
     return json.loads(json.dumps(obj))
@@ -1289,7 +1296,7 @@ class TestChartContract(unittest.TestCase):
     """The migrated values must use only keys the falcon-clusterguard chart defines."""
 
     def test_every_written_key_exists_in_the_fcg_chart(self):
-        out, fcg, _ = migrate(FULL_PLATFORM_VALUES, fcg_image_tag=TAG)
+        out, fcg, _ = migrate_for_install(FULL_PLATFORM_VALUES, fcg_image_tag=TAG)
         mig.apply_overrides(out, True, True)
         known = fcg_value_paths()
         unknown = []
@@ -1308,7 +1315,7 @@ class TestChartContract(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("helm"), "helm is not installed")
     def test_migrated_values_render(self):
-        out, fcg, _ = migrate(FULL_PLATFORM_VALUES, fcg_image_tag=TAG)
+        out, fcg, _ = migrate_for_install(FULL_PLATFORM_VALUES, fcg_image_tag=TAG)
         mig.apply_overrides(out, True, True)
         with tempfile.TemporaryDirectory() as tmp:
             values = Path(tmp) / "values.yaml"
@@ -1338,7 +1345,7 @@ class TestChartContract(unittest.TestCase):
         for name, values in cases:
             with self.subTest(name):
                 # No overrides: check the values the CLI writes by default.
-                out, _, _ = migrate(values, fcg_image_tag=TAG)
+                out, _, _ = migrate_for_install(values, fcg_image_tag=TAG)
                 with tempfile.TemporaryDirectory() as tmp:
                     f = Path(tmp) / "values.yaml"
                     f.write_text(dump(plain(out)))
@@ -1349,15 +1356,17 @@ class TestChartContract(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn("validate.yaml", result.stderr)
 
-def run_cli(*args, cwd=None, tag=True, repo=True):
+def run_cli(*args, cwd=None, tag=True, repo=True, ack=True):
     """Run the script in a subprocess. Adds --fcg-image-repo and --fcg-image-tag unless repo=False or
-    tag=False, since stdin isn't a TTY and the script would otherwise exit asking for them."""
+    tag=False, since stdin isn't a TTY and the script would otherwise exit asking for them. Adds
+    --acknowledge-falcon-secret unless ack=False."""
     # helm is left off PATH so release detection falls back to its defaults.
     env = dict(os.environ, PATH="/usr/bin:/bin")
     extra = []
     if "--help" not in args:
         extra += ["--fcg-image-repo", REPO] if repo else []
         extra += ["--fcg-image-tag", TAG] if tag else []
+        extra += ["--acknowledge-falcon-secret"] if ack else []
     return subprocess.run([sys.executable, str(SCRIPT), *args, *extra], capture_output=True, text=True, cwd=cwd,
                           env=env, stdin=subprocess.DEVNULL)
 
@@ -1479,9 +1488,45 @@ class TestCLI(unittest.TestCase):
         iar = self.write("iar.yaml", dump(platform["falcon-image-analyzer"]))
         result = run_cli("--sensor-values", sensor, "--kac-values", kac, "--iar-values", iar, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        expected = mig.migrate(load(FULL_PLATFORM_VALUES), [], fcg_image_repo=REPO, fcg_image_tag=TAG)["falcon-clusterguard"]
+        expected_out = mig.migrate(load(FULL_PLATFORM_VALUES), [], fcg_image_repo=REPO, fcg_image_tag=TAG)
+        mig.move_credentials_to_falcon_secret(expected_out, [])
         actual = load(result.stdout)["falcon-clusterguard"]
-        self.assertEqual(plain(actual), plain(expected))
+        self.assertEqual(plain(actual), plain(expected_out["falcon-clusterguard"]))
+
+    def test_plain_credentials_require_the_acknowledgment(self):
+        f = self.write("platform.yaml", FULL_PLATFORM_VALUES)
+        result = run_cli("--platform-values", f, "--dry-run", ack=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--acknowledge-falcon-secret", result.stderr)
+        self.assertIn("kubectl create secret generic falcon-secret", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_plain_credentials_move_to_falcon_secret(self):
+        f = self.write("platform.yaml", FULL_PLATFORM_VALUES)
+        result = run_cli("--platform-values", f, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = load(result.stdout)
+        fcg = out["falcon-clusterguard"]
+        self.assertNotIn("cid", fcg.get("falcon") or {})
+        self.assertNotIn("cid", (out.get("global") or {}).get("falcon") or {})
+        self.assertNotIn("clientSecret", (fcg.get("imageAnalyzer") or {}).get("crowdstrikeConfig") or {})
+        self.assertEqual(plain(fcg["falconSecret"]), {"enabled": True, "secretName": "falcon-secret"})
+        self.assertNotIn(CID, result.stdout)
+        self.assertIn("Removed plain-text credentials", result.stderr)
+        self.assertIn("imageAnalyzer.crowdstrikeConfig.clientSecret", result.stderr)
+
+    def test_autopilot_uses_the_required_secret_name(self):
+        out, fcg, _ = migrate_for_install(
+            f"global: {{falcon: {{cid: {CID}}}}}\n"
+            "falcon-sensor: {node: {enabled: true, gke: {autopilot: true}}}\n")
+        self.assertEqual(fcg["falconSecret"]["secretName"], "falcon-clusterguard-secret")
+
+    def test_existing_falcon_secret_needs_no_acknowledgment(self):
+        f = self.write("platform.yaml", "global: {falconSecret: {enabled: true, secretName: mine}}\n"
+                       "falcon-sensor: {node: {enabled: true}}\n")
+        result = run_cli("--platform-values", f, "--dry-run", ack=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("--acknowledge-falcon-secret", result.stderr)
 
     def test_individual_sensor_only_disables_kac_and_iar(self):
         sensor = self.write("sensor.yaml", "node: {enabled: true}\n")
@@ -2006,12 +2051,12 @@ class TestValidate(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("helm"), "helm is not installed")
     def test_valid_values_render(self):
-        out, _, _ = migrate(self.GOOD, fcg_image_tag=TAG)
+        out, _, _ = migrate_for_install(self.GOOD, fcg_image_tag=TAG)
         self.assertIsNone(mig.validate_with_helm(out, str(FCG_CHART), mig.make_yaml()))
 
     @unittest.skipUnless(shutil.which("helm"), "helm is not installed")
     def test_invalid_values_return_the_helm_error(self):
-        out, _, _ = migrate(self.LOW_MEMORY, fcg_image_tag=TAG)
+        out, _, _ = migrate_for_install(self.LOW_MEMORY, fcg_image_tag=TAG)
         error = mig.validate_with_helm(out, str(FCG_CHART), mig.make_yaml())
         self.assertIn("nodeSensor.daemonset.resources.requests.memory must be at least 512Mi", error)
         self.assertNotIn("--debug", error)
@@ -2022,7 +2067,7 @@ class TestValidate(unittest.TestCase):
         def cli(text, *extra):
             f = self.write("v.yaml", text)
             return subprocess.run([sys.executable, str(SCRIPT), "--platform-values", f, "--fcg-image-repo", REPO,
-                                   "--fcg-image-tag", TAG, "--validate", *extra],
+                                   "--fcg-image-tag", TAG, "--acknowledge-falcon-secret", "--validate", *extra],
                                   capture_output=True, text=True, env=dict(os.environ, PATH=env_path),
                                   stdin=subprocess.DEVNULL)
         ok = cli(self.GOOD, "--dry-run")

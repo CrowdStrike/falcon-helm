@@ -7,7 +7,6 @@ host volumes, which are only added in DaemonSet mode.
 {{- $imageAnalyzer := .Values.imageAnalyzer }}
 {{- $isDaemonset := include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true" }}
 {{- $imagePullSecret := include "falcon-clusterguard.imagePullSecret" . }}
-{{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . }}
 metadata:
   annotations:
     sensor.falcon-system.crowdstrike.com/injection: disabled
@@ -18,7 +17,6 @@ metadata:
     {{- toYaml . | nindent 4 }}
     {{- end }}
     checksum/config: {{ include (print $.Template.BasePath "/image-analyzer/configmap.yaml") . | sha256sum }}
-    checksum/secret: {{ include (print $.Template.BasePath "/image-analyzer/secret.yaml") . | sha256sum }}
   labels:
     {{- include "falcon-clusterguard.iarLabels" . | nindent 4 }}
     crowdstrike.com/install-guard-target: iar
@@ -26,14 +24,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
-  {{- if or $imagePullSecret $registryConfigJson }}
+  {{- with $imagePullSecret }}
   imagePullSecrets:
-    {{- if $imagePullSecret }}
-    - name: {{ $imagePullSecret }}
-    {{- end }}
-    {{- if $registryConfigJson }}
-    - name: {{ include "falcon-clusterguard.pullSecretName" . }}
-    {{- end }}
+    - name: {{ . }}
   {{- end }}
   serviceAccountName: {{ include "falcon-clusterguard.iarServiceAccountName" . }}
   securityContext:
@@ -133,10 +126,6 @@ spec:
       envFrom:
         - configMapRef:
             name: {{ include "falcon-clusterguard.iarName" . }}
-        {{- if include "falcon-clusterguard.iarShouldCreateClientCredsInSecret" . | trim | eq "true" }}
-        - secretRef:
-            name: {{ include "falcon-clusterguard.iarName" . }}
-        {{- end }}
         {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (include "falcon-clusterguard.csiEnabled" . | eq "true")) }}
         - secretRef:
             name: {{ include "falcon-clusterguard.falconSecretName" . }}

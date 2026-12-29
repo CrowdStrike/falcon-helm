@@ -556,17 +556,6 @@ Validate high level FCG components are configured properly
 {{- end -}}
 
 {{/*
-Get Falcon CID
-*/}}
-{{- define "falcon-clusterguard.falconCid" -}}
-{{- if and .Values.global.falcon.cid (not .Values.falcon.cid) -}}
-{{- .Values.global.falcon.cid -}}
-{{- else -}}
-{{- .Values.falcon.cid | default "" -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 FALCONCTL_OPT_* ConfigMap entries for a given FCG component. falcon.trace, falcon.feature, and
 falcon.tags can be overridden per component in <component>.falcon; the other falcon.* options are shared.
 Usage: include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.nodeSensor)
@@ -604,20 +593,38 @@ Get Falcon secret name
 {{- end -}}
 
 {{/*
-Validate exactly one of falcon.cid, falconSecret, or secretsStore is configured.
+Fail when the values set a Falcon or registry credential. The chart only reads them from self-managed
+secrets, because Helm stores release values unencrypted.
 */}}
-{{- define "falcon-clusterguard.validateOneOfFalconCidOrFalconSecret" -}}
-{{- $hasCid := include "falcon-clusterguard.falconCid" . -}}
+{{- define "falcon-clusterguard.validateNoPlainTextCredentials" -}}
+{{- $set := list -}}
+{{- if (.Values.falcon).cid -}}{{- $set = append $set "falcon.cid: put FALCONCTL_OPT_CID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if (.Values.falcon).provisioning_token -}}{{- $set = append $set "falcon.provisioning_token: put FALCONCTL_OPT_PROVISIONING_TOKEN in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if ((.Values.global).falcon).cid -}}{{- $set = append $set "global.falcon.cid: put FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if (.Values.imageAnalyzer.crowdstrikeConfig).clientID -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientID: put AGENT_CLIENT_ID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if (.Values.imageAnalyzer.crowdstrikeConfig).clientSecret -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientSecret: put AGENT_CLIENT_SECRET in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.image.registryConfigJSON -}}{{- $set = append $set "image.registryConfigJSON: create a docker-registry Secret and set image.pullSecret" -}}{{- end -}}
+{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
+{{- if $set -}}
+{{- fail (printf `
+
+falcon-clusterguard doesn't accept credentials as Helm values, because Helm stores release values unencrypted. Remove these values:
+  - %s
+See "Using Existing Kubernetes Secrets" in the chart README.` (join "\n  - " $set)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate the Falcon credentials come from a self-managed secret: falconSecret (an existing Kubernetes
+Secret) or secretsStore (Secrets Store CSI Driver). The chart doesn't accept credentials as Helm values,
+because Helm stores release values unencrypted.
+*/}}
+{{- define "falcon-clusterguard.validateSelfManagedSecret" -}}
 {{- $secretEnabled := (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") -}}
 {{- $hasSecret := include "falcon-clusterguard.falconSecretName" . -}}
 {{- $csiEnabled := (include "falcon-clusterguard.csiEnabled" . | eq "true") -}}
-
-{{- if and (not $hasCid) (or (not $secretEnabled) (not $hasSecret)) (not $csiEnabled) -}}
-{{- fail "Must configure one of falcon.cid, falconSecret with FALCONCTL_OPT_CID data, or secretsStore" }}
-{{- end -}}
-
-{{- if and ($hasCid) ($secretEnabled) -}}
-{{- fail "Cannot use both falcon.cid and falconSecret" }}
+{{- if and (not $csiEnabled) (or (not $secretEnabled) (not $hasSecret)) -}}
+{{- fail "Falcon credentials must come from a self-managed secret. Set falconSecret.enabled=true and falconSecret.secretName to an existing Secret with FALCONCTL_OPT_CID, or configure secretsStore. See \"Using Existing Kubernetes Secrets\" in the chart README." }}
 {{- end -}}
 {{- end -}}
 
@@ -630,25 +637,6 @@ Get container registry pull secret name
 {{- else -}}
 {{- .Values.image.pullSecret | default "" -}}
 {{- end -}}
-{{- end -}}
-
-{{/*
-Get container registry config JSON
-*/}}
-{{- define "falcon-clusterguard.registryConfigJson" -}}
-{{- if and .Values.global.containerRegistry.configJSON (not .Values.image.registryConfigJSON) -}}
-{{- .Values.global.containerRegistry.configJSON -}}
-{{- else -}}
-{{- .Values.image.registryConfigJSON | default "" -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Name of the image pull Secret the chart creates from the registry config JSON.
-Used by the Secret itself and by every workload that pulls the FCG image.
-*/}}
-{{- define "falcon-clusterguard.pullSecretName" -}}
-{{- printf "%s-pull-secret" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 
 {{/*

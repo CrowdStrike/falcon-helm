@@ -255,6 +255,89 @@ def prompt_image_ref(out=None):
             print(f"  {e}", file=out)
 
 
+DEFAULT_FALCON_SECRET_NAME = "falcon-secret"
+DEFAULT_PULL_SECRET_NAME = "crowdstrike-pull-secret"
+
+
+def move_credentials_to_falcon_secret(migrated: dict, warnings: list) -> dict:
+    """Remove plain-text credentials from the migrated values and point FCG at self-managed Secrets.
+
+    FCG and falcon-platform 2.x don't accept credentials as Helm values, because Helm stores release values
+    unencrypted. Returns what the user must create: {"secret": name, "keys": [...], "pull_secret": name or None}.
+    The keys list is empty when no plain-text credential was found.
+    """
+    fcg = migrated.get("falcon-clusterguard")
+    glob = migrated.get("global") or {}
+    sensor = migrated.get("falcon-sensor") or {}
+    keys, removed = [], []
+
+    def pop(d, key, label, secret_key=None):
+        if isinstance(d, dict) and d.get(key) not in (None, ""):
+            del d[key]
+            removed.append(label)
+            if secret_key and secret_key not in keys:
+                keys.append(secret_key)
+            return True
+        return False
+
+    pull_json = False
+    if fcg is not None:
+        pop(fcg.get("falcon"), "cid", "falcon-clusterguard.falcon.cid", "FALCONCTL_OPT_CID")
+        pop(fcg.get("falcon"), "provisioning_token", "falcon-clusterguard.falcon.provisioning_token",
+            "FALCONCTL_OPT_PROVISIONING_TOKEN")
+        cs = (fcg.get("imageAnalyzer") or {}).get("crowdstrikeConfig")
+        pop(cs, "clientID", "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID", "AGENT_CLIENT_ID")
+        pop(cs, "clientSecret", "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret", "AGENT_CLIENT_SECRET")
+        pull_json |= pop(fcg.get("image"), "registryConfigJSON", "falcon-clusterguard.image.registryConfigJSON")
+    pop(glob.get("falcon"), "cid", "global.falcon.cid", "FALCONCTL_OPT_CID")
+    pull_json |= pop(glob.get("containerRegistry"), "configJSON", "global.containerRegistry.configJSON")
+    pop(sensor.get("falcon"), "cid", "falcon-sensor.falcon.cid", "FALCONCTL_OPT_CID")
+    pop(sensor.get("falcon"), "provisioning_token", "falcon-sensor.falcon.provisioning_token",
+        "FALCONCTL_OPT_PROVISIONING_TOKEN")
+    pull_json |= pop(((sensor.get("container") or {}).get("image") or {}).get("pullSecrets"),
+                     "registryConfigJSON", "falcon-sensor.container.image.pullSecrets.registryConfigJSON")
+    # Empty maps left behind by the removals would just be noise in the output.
+    ia = (fcg or {}).get("imageAnalyzer")
+    for parent, key in ((fcg, "falcon"), (glob, "falcon"), (sensor, "falcon"), (ia, "crowdstrikeConfig")):
+        if isinstance(parent, dict) and parent.get(key) == {}:
+            del parent[key]
+
+    # The image analyzer reads its CID as AGENT_CID from the same Secret.
+    if "AGENT_CLIENT_ID" in keys and "AGENT_CID" not in keys:
+        keys.append("AGENT_CID")
+
+    secret_name = None
+    if keys:
+        secret = (fcg or {}).get("falconSecret") or glob.get("falconSecret") or {}
+        # GKE Autopilot WorkloadAllowlists require this exact Secret name.
+        autopilot = bool(((fcg or {}).get("gke") or {}).get("autopilot"))
+        default_name = "falcon-clusterguard-secret" if autopilot else DEFAULT_FALCON_SECRET_NAME
+        secret_name = secret.get("secretName") or default_name
+        new_secret = lambda: CommentedMap([("enabled", True), ("secretName", secret_name)])
+        # Set it on FCG so its values stand alone (helm template, --validate), and on global for the
+        # falcon-sensor container sensor when the input is a falcon-platform file.
+        if fcg is not None:
+            fcg["falconSecret"] = new_secret()
+        if "global" in migrated:
+            glob["falconSecret"] = new_secret()
+
+    pull_secret = None
+    if pull_json:
+        pull_secret = DEFAULT_PULL_SECRET_NAME
+        if fcg is not None:
+            fcg.setdefault("image", CommentedMap())["pullSecret"] = pull_secret
+        if "global" in migrated:
+            glob.setdefault("containerRegistry", CommentedMap())["pullSecret"] = pull_secret
+
+    if removed:
+        warnings.append(
+            f"Removed plain-text credentials: {', '.join(removed)}. FCG only reads credentials from "
+            f"self-managed secrets, because Helm stores release values unencrypted. Create the "
+            f"Secret(s) shown in the next steps before you upgrade."
+        )
+    return {"secret": secret_name, "keys": keys, "pull_secret": pull_secret}
+
+
 def apply_overrides(migrated: dict, admission_control_override, image_analyzer_override):
     """Apply --admission-control and --image-analyzer CLI overrides to the migrated values."""
     if admission_control_override is not None:
@@ -1583,6 +1666,34 @@ def run_wizard(yaml_instance, cli_admission_control=None, cli_image_analyzer=Non
     return (values, primary_input_label, fcg_image_repo, fcg_image_tag, fcg_image_digest, release_name, release_ns,
             admission_control_override, image_analyzer_override)
 
+def falcon_secret_requirement(secret_plan, namespace):
+    """Text describing the Secret(s) the user must create. Never includes the credential values."""
+    keys = secret_plan["keys"]
+    lines = [
+        "\nThe migration removes credentials that were set as plain Helm values. FCG only reads them from",
+        "a self-managed Secret, because Helm stores release values unencrypted. Before you upgrade, create:",
+        "",
+        f"  kubectl create secret generic {secret_plan['secret']} -n <fcg-namespace> \\",
+    ]
+    lines += [f"    --from-literal={k}=<value>" + (" \\" if i < len(keys) - 1 else "") for i, k in enumerate(keys)]
+    if secret_plan.get("pull_secret"):
+        lines += ["", f"  kubectl create secret docker-registry {secret_plan['pull_secret']} -n <fcg-namespace> \\",
+                  "    --docker-server=<registry> --docker-username=<username> --docker-password=<password>"]
+    lines += ["", "You create, rotate, and protect this Secret; the chart doesn't manage it."]
+    return "\n".join(lines) + "\n"
+
+
+def acknowledge_falcon_secret(secret_plan, acknowledged_flag, interactive):
+    """True if the user confirmed they'll manage the falconSecret. Prompts in the wizard."""
+    if acknowledged_flag:
+        return True
+    if not interactive:
+        return False
+    print(falcon_secret_requirement(secret_plan, None))
+    answer = _prompt("Type 'yes' to confirm you'll create and manage this Secret", default="no")
+    return answer.strip().lower() == "yes"
+
+
 def _detect_release(preferred_names=("falcon-platform",)):
     """Try to auto-detect the Helm release name and namespace. Returns (name, ns) or defaults."""
     try:
@@ -1756,6 +1867,12 @@ def main():
         help="Override falcon-clusterguard.imageAnalyzer.enabled (true/false)",
     )
     parser.add_argument(
+        "--acknowledge-falcon-secret",
+        action="store_true",
+        help="Confirm that you'll create and manage the falconSecret Secret that holds the credentials the "
+             "migration removes from the values. Required when the input sets credentials as plain values",
+    )
+    parser.add_argument(
         "--output",
         metavar="FILE",
         help="Path for migrated output file (default: <input>.fcg-migrated.yaml)",
@@ -1889,6 +2006,10 @@ def main():
                        fcg_image_digest=fcg_image_digest)
     apply_overrides(migrated, admission_control_override, image_analyzer_override)
     carry_comments(comment_sources(values), migrated, warnings)
+    secret_plan = move_credentials_to_falcon_secret(migrated, warnings)
+    if secret_plan["keys"] and not acknowledge_falcon_secret(secret_plan, args.acknowledge_falcon_secret, use_wizard):
+        parser.exit(1, falcon_secret_requirement(secret_plan, release_ns) +
+                    "\nRe-run with --acknowledge-falcon-secret to confirm you'll manage this Secret.\n")
 
     if warnings:
         print("\nMIGRATION WARNINGS — review these before applying:", file=sys.stderr)
@@ -1922,6 +2043,8 @@ def main():
         print(f"\n✓ The migrated values render with {validate_chart}.", file=sys.stderr)
 
     if output_path:
+        if secret_plan["keys"]:
+            print(falcon_secret_requirement(secret_plan, release_ns))
         print_next_steps(output_path, primary_input, release_name, release_ns, migrated)
 
 

@@ -96,19 +96,6 @@ secret (falcon-clusterguard.csiSecretName) in the shared namespace. Otherwise
 {{- end -}}
 
 {{/*
-Returns true when both IAR clientID and clientSecret are provided (chart creates the secret).
-*/}}
-{{- define "falcon-clusterguard.iarShouldCreateClientCredsInSecret" -}}
-{{- $hasClientId := .Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim -}}
-{{- $hasClientSecret := .Values.imageAnalyzer.crowdstrikeConfig.clientSecret | default "" | trim -}}
-{{- if and $hasClientId $hasClientSecret -}}
-true
-{{- else -}}
-false
-{{- end -}}
-{{- end -}}
-
-{{/*
 IAR tmp-volume size from volumes list
 */}}
 {{- define "falcon-clusterguard.iarTempVolSize" -}}
@@ -219,45 +206,5 @@ matching the node sensor and clusterguard controller SCCs.
 {{- .Values.openshift.iarSCCName -}}
 {{- else -}}
 {{- printf "%s-iar" (include "falcon-clusterguard.fullname" .) -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Validate IAR credential configuration.
-The client ID, client secret, and CID must all come from the same source:
-  - Helm values: imageAnalyzer.crowdstrikeConfig.clientID/clientSecret + falcon.cid
-  - falconSecret: AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID keys in the existing secret
-  - secretsStore: falcon-client-id, falcon-client-secret, falcon-cid secrets in the store
-CID-in-values with falconSecret/secretsStore is rejected by validateOneOfFalconCidOrFalconSecret
-and the SecretProviderClasses; this helper rejects client credentials in values with either.
-*/}}
-{{- define "falcon-clusterguard.validateIarCredentials" -}}
-{{- $errors := list -}}
-
-{{- /* Exactly one source supplies all IAR credentials: Helm values, falconSecret, or secretsStore. */ -}}
-{{- $secretEnabled := include "falcon-clusterguard.falconSecretEnabled" . | eq "true" -}}
-{{- $csiEnabled := include "falcon-clusterguard.csiEnabled" . | eq "true" -}}
-{{- $hasClientId := ne (.Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim) "" -}}
-{{- $hasClientSecret := ne (.Values.imageAnalyzer.crowdstrikeConfig.clientSecret | default "" | trim) "" -}}
-
-{{- if or $secretEnabled $csiEnabled -}}
-  {{- $source := ternary "secretsStore (falcon-client-id, falcon-client-secret, falcon-cid)" "falconSecret (AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID)" $csiEnabled -}}
-  {{- if or $hasClientId $hasClientSecret -}}
-    {{- $errors = append $errors (printf "imageAnalyzer.crowdstrikeConfig.clientID/clientSecret cannot be set when the IAR credentials come from %s" $source) -}}
-  {{- end -}}
-{{- else -}}
-  {{- if not $hasClientId -}}
-    {{- $errors = append $errors "imageAnalyzer.crowdstrikeConfig.clientID is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
-  {{- if not $hasClientSecret -}}
-    {{- $errors = append $errors "imageAnalyzer.crowdstrikeConfig.clientSecret is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
-  {{- if not (include "falcon-clusterguard.falconCid" . | trim) -}}
-    {{- $errors = append $errors "falcon.cid (or global.falcon.cid) is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
-{{- end -}}
-
-{{- if $errors -}}
-{{- fail (printf "IAR credential validation failed:\n  - %s" (join "\n  - " $errors)) -}}
 {{- end -}}
 {{- end -}}

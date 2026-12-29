@@ -691,9 +691,9 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
-                        "namespace": {"type": "string"},
-                        "registry": {"type": "string"},
-                        "imageName": {"type": "string"}
+                        "namespaces": {"type": "string"},
+                        "registries": {"type": "string"},
+                        "imageNames": {"type": "string"}
                     }
                 },
                 "hostNetwork": {"type": "boolean", "default": false},

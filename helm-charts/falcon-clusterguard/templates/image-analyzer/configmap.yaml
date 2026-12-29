@@ -18,9 +18,9 @@ data:
   LOG_VERBOSITY: {{ $imageAnalyzer.log.verbosity | quote }}
   AGENT_CLUSTER_NAME: {{ .Values.clusterName | quote }}
   AGENT_REGISTRY_CREDENTIALS: {{ $imageAnalyzer.privateRegistries.credentials | quote }}
-  AGENT_NAMESPACE_EXCLUSIONS: {{ $imageAnalyzer.exclusions.namespace | quote }}
-  AGENT_REGISTRY_EXCLUSIONS: {{ $imageAnalyzer.exclusions.registry | quote }}
-  AGENT_IMAGE_EXCLUSIONS: {{ $imageAnalyzer.exclusions.imageName | quote }}
+  AGENT_NAMESPACE_EXCLUSIONS: {{ $imageAnalyzer.exclusions.namespaces | quote }}
+  AGENT_REGISTRY_EXCLUSIONS: {{ $imageAnalyzer.exclusions.registries | quote }}
+  AGENT_IMAGE_EXCLUSIONS: {{ $imageAnalyzer.exclusions.imageNames | quote }}
   ENABLE_KLOGS: {{ $imageAnalyzer.crowdstrikeConfig.enableKlogs | quote }}
   AGENT_RUNMODE: {{ ternary "socket" "watcher" (include "falcon-clusterguard.iarDaemonsetEnabled" . | eq "true") | quote }}
   AGENT_REGION: {{ $imageAnalyzer.crowdstrikeConfig.agentRegion | quote }}

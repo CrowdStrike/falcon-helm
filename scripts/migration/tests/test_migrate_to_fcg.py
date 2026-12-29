@@ -767,10 +767,21 @@ class TestImageAnalyzer(unittest.TestCase):
         _, fcg, _ = migrate(FULL_PLATFORM_VALUES)
         ia = plain(fcg["imageAnalyzer"])
         src = plain(load(FULL_PLATFORM_VALUES)["falcon-image-analyzer"])
-        for key in ("exclusions", "hostNetwork", "podAnnotations", "podLabels", "resources", "tolerations",
+        for key in ("hostNetwork", "podAnnotations", "podLabels", "resources", "tolerations",
                     "priorityClassName", "nodeSelector", "watcher", "log", "iarAgentService", "privateRegistries",
                     "volumes", "volumeMounts", "proxyConfig"):
             self.assertEqual(ia[key], src[key], key)
+
+    def test_exclusions_keys_renamed_to_plural(self):
+        _, fcg, _ = self.iar("""
+exclusions:
+  namespace: kube-system  # skip system pods
+  registry: docker.io
+  imageName: docker.io/library/nginx:latest
+""")
+        self.assertEqual(plain(fcg["imageAnalyzer"]["exclusions"]), {
+            "namespaces": "kube-system", "registries": "docker.io", "imageNames": "docker.io/library/nginx:latest",
+        })
 
     def test_deployment_mode_drops_daemonset_only_keys(self):
         _, fcg, _ = self.iar("""

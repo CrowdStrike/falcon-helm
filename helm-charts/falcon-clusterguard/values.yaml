@@ -442,11 +442,11 @@ imageAnalyzer:
     # Defaults to the standard socket for agentRuntime.
     agentRuntimeSocket: ""
 
-  # Namespace exclusions for IAR scanning — comma-separated list
+  # Exclusions for IAR scanning — each is a comma-separated list
   exclusions:
-    namespace: ""
-    registry: ""
-    imageName: ""
+    namespaces: ""
+    registries: ""
+    imageNames: ""
 
   # Set to true to bypass Kubernetes network and use node/host network.
   hostNetwork: false

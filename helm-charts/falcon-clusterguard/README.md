@@ -1169,9 +1169,9 @@ the image analyzer pod. They are never mounted by the node sensor or clusterguar
 | `imageAnalyzer.watcher.listPageSize`                      | Page size used when listing pods in watcher mode                                                                                            | `500`                                      |
 | `imageAnalyzer.privateRegistries.credentials`             | Comma-separated `namespace:secretname` list of docker-registry secrets for private registries. Ignored when `autoDiscoverCredentials=true`. | `""`                                       |
 | `imageAnalyzer.privateRegistries.autoDiscoverCredentials` | Discover docker-registry secrets in all namespaces at startup. Secrets added later require an IAR restart.                                  | `true`                                     |
-| `imageAnalyzer.exclusions.namespace`                      | Comma-separated list of namespaces to exclude from image assessment                                                                         | `""`                                       |
-| `imageAnalyzer.exclusions.registry`                       | Comma-separated list of registries (without `http(s)://`) to exclude                                                                        | `""`                                       |
-| `imageAnalyzer.exclusions.imageName`                      | Comma-separated list of fully qualified image names to exclude                                                                              | `""`                                       |
+| `imageAnalyzer.exclusions.namespaces`                     | Comma-separated list of namespaces to exclude from image assessment                                                                         | `""`                                       |
+| `imageAnalyzer.exclusions.registries`                     | Comma-separated list of registries (without `http(s)://`) to exclude                                                                        | `""`                                       |
+| `imageAnalyzer.exclusions.imageNames`                     | Comma-separated list of fully qualified image names to exclude                                                                              | `""`                                       |
 | `imageAnalyzer.iarAgentService.httpPort`                  | Container port for the IAR agent service                                                                                                    | `8001`                                     |
 | `imageAnalyzer.volumes`                                   | Pod volumes. Must include the `tmp-volume` emptyDir used as image working space; size it to your largest image.                             | `tmp-volume` emptyDir, `sizeLimit: 20Gi`   |
 | `imageAnalyzer.volumeMounts`                              | Container volume mounts                                                                                                                     | `tmp-volume` at `/tmp`                     |
@@ -1573,6 +1573,30 @@ helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
 Admission control and cluster visibility stop until the new controller pod is ready, so run the upgrade right away.
 Don't delete with `--cascade=orphan`: the old pods don't match the new selector, so the old controller would keep
 running next to the new one.
+
+##### Image analyzer Deployment or DaemonSet
+
+```text
+Error: UPGRADE FAILED: ... Deployment.apps "falcon-clusterguard-iar" is invalid: spec.selector: Invalid value: {...}: field is immutable
+```
+
+The image analyzer selector also changed in this chart version: it adds `crowdstrike.com/provider`. An upgrade from
+an earlier FCG build with `imageAnalyzer.enabled=true` fails with this error, for a Deployment or, with
+`imageAnalyzer.mode: daemonset`, a DaemonSet. Delete it together with the controller Deployment, then run the
+upgrade:
+
+```bash
+kubectl delete deployment falcon-clusterguard-controller -n falcon-system
+kubectl delete deployment falcon-clusterguard-iar -n falcon-system   # or: kubectl delete daemonset falcon-clusterguard-iar
+helm upgrade <release> <chart> -n <release-namespace> -f <values-file>
+```
+
+Image scanning stops until the new image analyzer pods are ready.
+
+> [!NOTE]
+> Helm applies objects one at a time, so a failed upgrade can leave the release partly upgraded: the node sensor
+> DaemonSet and other objects at the new version, and the Deployments at the old one. Either delete the Deployments
+> and run the upgrade again as shown above, or go back with `helm rollback <release> -n <release-namespace>`.
 
 #### `exists and cannot be imported into the current release`
 

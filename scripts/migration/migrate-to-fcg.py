@@ -99,6 +99,9 @@ IAR_CROWDSTRIKE_CONFIG_KEYS = [
 # so Deployment-mode output doesn't carry settings that never took effect.
 IAR_DAEMONSET_ONLY_KEYS = {"securityContext", "agentRuntime", "agentRuntimeSocket"}
 
+# falcon-image-analyzer exclusions keys that FCG renamed to plural.
+IAR_EXCLUSION_RENAMES = {"namespace": "namespaces", "registry": "registries", "imageName": "imageNames"}
+
 # falcon-image-analyzer keys handled outside the IAR_KEYS copy, or that no longer apply
 # once the image analyzer runs inside FCG (kac, namespaceOverride, global, testing).
 IAR_HANDLED_KEYS = {
@@ -574,6 +577,10 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
             )
             if ia_cs:
                 ia[k] = ia_cs
+        elif k == "exclusions" and isinstance(iar.get(k), dict):
+            ia[k] = CommentedMap(
+                (IAR_EXCLUSION_RENAMES.get(ek, ek), copy_value(ev)) for ek, ev in iar[k].items()
+            )
         elif copied(k, iar):
             val = copy_value(iar[k])
             ia[k] = val
@@ -666,14 +673,7 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
 def migrate(values: dict, warnings: list,
             fcg_image_repo: str = None,
             fcg_image_tag: str = None,
-            fcg_image_digest: str = None,
-            platform: bool = False) -> dict:
-    """Migrate values to falcon-clusterguard.
-
-    platform=True means the values are a falcon-platform 1.x file. falcon-platform 1.x enabled
-    falcon-sensor (node mode) and falcon-kac by default, so a missing block there means the
-    component was running. With individual chart files, a missing file means it wasn't.
-    """
+            fcg_image_digest: str = None) -> dict:
     check_structure(values)
     warnings.extend(unknown_key_warnings(values))
 
@@ -1103,6 +1103,9 @@ COMMENT_RULES = [
     (("falcon-image-analyzer", "azure"), [F + ("azure",)], False),
     (("falcon-image-analyzer", "gcp"), [F + ("gke",)], False),
     (("falcon-image-analyzer", "daemonset"), [IA + ("mode",)], True),
+] + [
+    (("falcon-image-analyzer", "exclusions", old), [IA + ("exclusions", new)], False)
+    for old, new in IAR_EXCLUSION_RENAMES.items()
 ] + [
     (("falcon-image-analyzer", k), [], False)
     for k in ("deployment", "secretsStore", "kac", "namespaceOverride", "global", "testing")

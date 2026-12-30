@@ -1,0 +1,21 @@
+{{- /*
+  Created whenever ClusterGuard is deployed, regardless of admission control:
+  the install guard webhook (a ValidatingWebhookConfiguration created at
+  runtime by KAC when tamper protection is enabled) also routes through this
+  Service.
+*/}}
+{{- if eq (include "falcon-clusterguard.clusterGuardDisabled" .) "false" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook
+  namespace: {{ include "falcon-clusterguard.namespace" . }}
+  labels:
+    {{- include "falcon-clusterguard.cgControllerLabelsWithKacDiscovery" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "falcon-clusterguard.cgControllerSelectorLabels" . | nindent 4 }}
+  ports:
+    - port: 443
+      targetPort: webhook-port
+{{- end }}

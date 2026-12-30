@@ -39,14 +39,76 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{/* Component namespaces */}}
 {{- define "falcon-platform.componentNamespaces" -}}
 {{- $namespaces := list -}}
+{{- if and (index .Values "falcon-clusterguard").enabled (index .Values "falcon-clusterguard").namespaceOverride -}}
+{{- $namespaces = append $namespaces (index .Values "falcon-clusterguard").namespaceOverride -}}
+{{- end -}}
 {{- if and (index .Values "falcon-sensor").enabled (index .Values "falcon-sensor").namespaceOverride -}}
 {{- $namespaces = append $namespaces (index .Values "falcon-sensor").namespaceOverride -}}
 {{- end -}}
-{{- if and (index .Values "falcon-kac").enabled (index .Values "falcon-kac").namespaceOverride -}}
-{{- $namespaces = append $namespaces (index .Values "falcon-kac").namespaceOverride -}}
-{{- end -}}
-{{- if and (index .Values "falcon-image-analyzer").enabled (index .Values "falcon-image-analyzer").namespaceOverride -}}
-{{- $namespaces = append $namespaces (index .Values "falcon-image-analyzer").namespaceOverride -}}
-{{- end -}}
 {{- $namespaces | uniq | join "," -}}
+{{- end }}
+
+{{/* Returns "true" when the clusterguard controller Deployment is disabled via the acknowledgement string */}}
+{{- define "falcon-platform.clusterGuardDisabled" -}}
+{{- $fcg := index .Values "falcon-clusterguard" -}}
+{{- if eq (($fcg.clusterguardController).disableClusterGuardController | default "") "I understand this disables K8s metadata collection and degrades node sensor visibility" -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end }}
+
+{{/*
+Full name of the falcon-clusterguard subchart, for NOTES.txt. Matches falcon-clusterguard.fullname.
+*/}}
+{{- define "falcon-platform.fcgFullname" -}}
+{{- $fcg := index .Values "falcon-clusterguard" -}}
+{{- if $fcg.fullnameOverride -}}
+{{- $fcg.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := $fcg.nameOverride | default "falcon-clusterguard" -}}
+{{- if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail when the values configure a sensor LTS component, which falcon-platform 2.0.0 does not support.
+This stops an unintended upgrade so the LTS sensors aren't removed without warning.
+*/}}
+{{- define "falcon-platform.validateNoLTSComponents" -}}
+{{- $problems := list -}}
+{{- range $chart := list "falcon-kac" "falcon-image-analyzer" -}}
+  {{- if hasKey $.Values $chart -}}
+    {{- $problems = append $problems (printf "Remove the entire %s block, including %s.enabled" $chart $chart) -}}
+  {{- end -}}
+{{- end -}}
+{{- if ((index .Values "falcon-sensor").node).enabled -}}
+  {{- $problems = append $problems "Remove falcon-sensor.node.enabled, or set it to false. FCG runs the node sensor" -}}
+{{- end -}}
+{{- if $problems -}}
+{{- fail (printf `
+
+falcon-platform 2.0.0 no longer deploys falcon-kac, falcon-image-analyzer, or the falcon-sensor node sensor, so your values can't contain them:
+  - %s
+To keep the LTS sensors instead, stay on falcon-platform 1.5.x:
+  helm upgrade %s crowdstrike/falcon-platform --version "~1.5" -n %s ...
+To move to Falcon Cluster Guard, migrate your values with scripts/migration/migrate-to-fcg.py.
+See "Migrating to Falcon Cluster Guard (FCG)" in the falcon-platform README.` (join "\n  - " $problems) .Release.Name .Release.Namespace) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Fail when falcon-sensor is enabled without the Falcon Container sensor. Node mode isn't supported, so
+falcon-sensor.enabled=true deploys nothing unless falcon-sensor.container.enabled is also true. Runs
+after validateNoLTSComponents, so node mode gets the LTS error.
+*/}}
+{{- define "falcon-platform.validateContainerSensorEnabled" -}}
+{{- $sensor := index .Values "falcon-sensor" -}}
+{{- if and $sensor.enabled (not ($sensor.container).enabled) -}}
+{{- fail "falcon-sensor.enabled=true deploys no sensor: set falcon-sensor.container.enabled=true to deploy the Falcon Container sensor, or set falcon-sensor.enabled=false." -}}
+{{- end -}}
 {{- end }}

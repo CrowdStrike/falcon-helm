@@ -57,7 +57,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if .Values.executor.labels }}
-{{ .Values.executor.labels }}
+{{ toYaml .Values.executor.labels }}
 {{- end }}
 {{- end }}
 
@@ -69,7 +69,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if .Values.jobController.labels }}
-{{ .Values.jobController.labels }}
+{{ toYaml .Values.jobController.labels }}
 {{- end }}
 {{- end }}
 
@@ -81,7 +81,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if .Values.jobController.labels }}
-{{ .Values.jobController.labels }}
+{{ toYaml .Values.jobController.labels }}
 {{- end }}
 {{- end }}
 

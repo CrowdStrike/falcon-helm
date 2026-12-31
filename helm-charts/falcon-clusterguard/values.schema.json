@@ -74,6 +74,8 @@
         },
         "falcon": {
             "type": "object",
+            "$comment": "Unknown keys are rejected: every key becomes a FALCONCTL_OPT_* ConfigMap entry, so a key such as Cid would put a credential in a ConfigMap.",
+            "additionalProperties": false,
             "properties": {
                 "cid": {
                     "type": ["null", "string"],

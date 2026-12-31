@@ -96,7 +96,7 @@ secret (falcon-clusterguard.csiSecretName) in the shared namespace. Otherwise
 {{- end -}}
 
 {{/*
-Returns true when both IAR clientID and clientSecret are provided (chart creates the secret).
+Returns true when both IAR clientID and clientSecret are set with the deprecated Helm values (chart creates the secret).
 */}}
 {{- define "falcon-clusterguard.iarShouldCreateClientCredsInSecret" -}}
 {{- $hasClientId := .Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim -}}
@@ -225,16 +225,16 @@ matching the node sensor and clusterguard controller SCCs.
 {{/*
 Validate IAR credential configuration.
 The client ID, client secret, and CID must all come from the same source:
-  - Helm values: imageAnalyzer.crowdstrikeConfig.clientID/clientSecret + falcon.cid
   - falconSecret: AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID keys in the existing secret
   - secretsStore: falcon-client-id, falcon-client-secret, falcon-cid secrets in the store
+  - Deprecated Helm values: imageAnalyzer.crowdstrikeConfig.clientID/clientSecret + falcon.cid
 CID-in-values with falconSecret/secretsStore is rejected by validateOneOfFalconCidOrFalconSecret
 and the SecretProviderClasses; this helper rejects client credentials in values with either.
 */}}
 {{- define "falcon-clusterguard.validateIarCredentials" -}}
 {{- $errors := list -}}
 
-{{- /* Exactly one source supplies all IAR credentials: Helm values, falconSecret, or secretsStore. */ -}}
+{{- /* Exactly one source supplies all IAR credentials: falconSecret, secretsStore, or the deprecated Helm values. */ -}}
 {{- $secretEnabled := include "falcon-clusterguard.falconSecretEnabled" . | eq "true" -}}
 {{- $csiEnabled := include "falcon-clusterguard.csiEnabled" . | eq "true" -}}
 {{- $hasClientId := ne (.Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim) "" -}}
@@ -245,16 +245,8 @@ and the SecretProviderClasses; this helper rejects client credentials in values 
   {{- if or $hasClientId $hasClientSecret -}}
     {{- $errors = append $errors (printf "imageAnalyzer.crowdstrikeConfig.clientID/clientSecret cannot be set when the IAR credentials come from %s" $source) -}}
   {{- end -}}
-{{- else -}}
-  {{- if not $hasClientId -}}
-    {{- $errors = append $errors "imageAnalyzer.crowdstrikeConfig.clientID is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
-  {{- if not $hasClientSecret -}}
-    {{- $errors = append $errors "imageAnalyzer.crowdstrikeConfig.clientSecret is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
-  {{- if not (include "falcon-clusterguard.falconCid" . | trim) -}}
-    {{- $errors = append $errors "falcon.cid (or global.falcon.cid) is required when falconSecret and secretsStore are not used" -}}
-  {{- end -}}
+{{- else if not (and $hasClientId $hasClientSecret (include "falcon-clusterguard.falconCid" . | trim)) -}}
+  {{- $errors = append $errors "the image analyzer credentials are missing. Put AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, and AGENT_CID in the falconSecret Secret, or use secretsStore. See \"Image Analyzer Credentials\" in the chart README" -}}
 {{- end -}}
 
 {{- if $errors -}}

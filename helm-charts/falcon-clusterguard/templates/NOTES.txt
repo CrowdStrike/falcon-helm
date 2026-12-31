@@ -37,7 +37,7 @@ Falcon CID: Secrets Store CSI ({{ include "falcon-clusterguard.csiSecretName" . 
 {{- else if include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
 Falcon CID: existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
 {{- else }}
-Falcon CID: Helm values (falcon.cid)
+Falcon CID: deprecated Helm values, stored in a chart-managed secret ({{ include "falcon-clusterguard.inlineFalconSecretName" . }})
 {{- end }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -118,7 +118,7 @@ FALCON IMAGE ANALYZER CONFIGURATION
   {{- else if include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
   Credentials:   existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
   {{- else }}
-  Credentials:   chart-managed secret ({{ include "falcon-clusterguard.iarName" . }})
+  Credentials:   deprecated Helm values, stored in a chart-managed secret ({{ include "falcon-clusterguard.iarName" . }})
   {{- end }}
   {{- if .Values.certManager.enabled }}
   TLS:           issued by cert-manager ({{ include "falcon-clusterguard.iarName" . }}-tls)
@@ -151,4 +151,21 @@ HELM TESTS
 
 For support, visit https://crowdstrike.com or open an issue at
 https://github.com/CrowdStrike/falcon-helm
+{{- end }}
+{{- with include "falcon-clusterguard.deprecatedInlineCredentials" . }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+WARNING: CREDENTIALS SET AS HELM VALUES
+  These values set credentials directly. Helm stores release values unencrypted, so anyone who can
+  read the release Secrets in {{ $.Release.Namespace }} can read them. The values are deprecated and
+  will be removed in a future release, and setting one will then fail the install or upgrade.
+
+  Move each one to a self-managed secret, then remove it from your values:
+  {{- range splitList "\n" . }}
+    - {{ . }}
+  {{- end }}
+
+  See "Using Existing Kubernetes Secrets" and "CREDENTIALS SET AS HELM VALUES" in the chart README.
+  Earlier release revisions still store the old values, so rotate these credentials after you move them.
 {{- end }}

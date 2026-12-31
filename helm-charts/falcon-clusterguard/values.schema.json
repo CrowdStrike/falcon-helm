@@ -36,7 +36,9 @@
                     "type": ["null", "string"]
                 },
                 "registryConfigJSON": {
-                    "type": ["null", "string"]
+                    "type": ["null", "string"],
+                    "deprecated": true,
+                    "description": "Deprecated: will be removed in a future release. Set image.pullSecret to an existing docker-registry Secret."
                 },
                 "tag": {
                     "type": ["null", "string"]
@@ -80,7 +82,8 @@
                 "cid": {
                     "type": ["null", "string"],
                     "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-                    "examples": ["1234567890ABCDEF1234567890ABCDEF-12"]
+                    "deprecated": true,
+                    "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_CID in falconSecret or secretsStore."
                 },
                 "cloud": {
                     "type": ["null", "string"],
@@ -111,7 +114,9 @@
                     "type": ["null", "string"]
                 },
                 "provisioning_token": {
-                    "type": ["null", "string"]
+                    "type": ["null", "string"],
+                    "deprecated": true,
+                    "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_PROVISIONING_TOKEN in falconSecret or secretsStore."
                 }
             }
         },
@@ -658,13 +663,13 @@
                         },
                         "clientID": {
                             "type": "string",
-                            "description": "CrowdStrike Oauth Client ID (must be provided with clientSecret as a pair)",
-                            "examples": ["1234567890abcdef1234567890abcdef"]
+                            "deprecated": true,
+                            "description": "Deprecated: will be removed in a future release. Set AGENT_CLIENT_ID in falconSecret or secretsStore."
                         },
                         "clientSecret": {
                             "type": "string",
-                            "description": "CrowdStrike Oauth Client Secret (must be provided with clientID as a pair)",
-                            "examples": ["1234567890abcdef1234567890abcdef12345678"]
+                            "deprecated": true,
+                            "description": "Deprecated: will be removed in a future release. Set AGENT_CLIENT_SECRET in falconSecret or secretsStore."
                         },
                         "agentRegion": {
                             "type": "string",
@@ -847,7 +852,9 @@
                     "properties": {
                         "cid": {
                             "type": ["null", "string"],
-                            "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$"
+                            "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
+                            "deprecated": true,
+                            "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_CID in global.falconSecret or global.secretsStore."
                         }
                     }
                 },
@@ -867,7 +874,11 @@
                     "type": "object",
                     "properties": {
                         "pullSecret": { "type": "string" },
-                        "configJSON": { "type": "string" }
+                        "configJSON": {
+                            "type": "string",
+                            "deprecated": true,
+                            "description": "Deprecated: will be removed in a future release. Set global.containerRegistry.pullSecret to an existing docker-registry Secret."
+                        }
                     }
                 },
                 "openshift": {

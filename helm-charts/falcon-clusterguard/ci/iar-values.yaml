@@ -1,3 +1,5 @@
+# Deprecated inline credentials, kept so CI covers the backward-compatible path. New installs use falconSecret
+# (see falcon-secret-values.yaml).
 falcon:
   cid: 1234567890ABCDEF1234567890ABCDEF-12
 clusterName: "test-cluster12.test"

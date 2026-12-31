@@ -19,12 +19,8 @@ image:
   repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
   pullPolicy: Always
 
-  # Registry authentication - configure ONE of the following:
-  # pullSecret: name of an existing docker-registry Secret
+  # Name of an existing docker-registry Secret in the FCG namespace, for registry authentication.
   pullSecret:
-  # registryConfigJSON: base64 of docker config.json; the chart creates the Secret for you.
-  # $ cat ~/.docker/config.json | base64 -w 0
-  registryConfigJSON:
 
   # Overrides the image tag. In general, tags should not be used (including semver tags or `latest`).
   # This variable is provided for those who have yet to move off of using tags. The sha256 digest
@@ -39,12 +35,10 @@ image:
 # =============================================================================
 # Falcon CTL options (shared across node sensor and clusterguard controller)
 # =============================================================================
-# falcon.cid is required unless falconSecret.enabled is true and FALCONCTL_OPT_CID is
-# defined in an existing secret referenced by falconSecret.secretName.
+# The CID and provisioning token come from falconSecret or secretsStore, not these values.
 # Unique trace, feature, and tags can be applied to nodeSensor and clusterguardController.
 # Override them with nodeSensor.falcon or clusterguardController.falcon.
 falcon:
-  cid:
   cloud:
   apd:
   aph:
@@ -53,13 +47,11 @@ falcon:
   feature:
   billing:
   tags:
-  provisioning_token:
 
-# If falcon.cid is not defined, falconSecret.enabled must be true, and FALCONCTL_OPT_CID
-# must be defined in the referenced existing secret.
+# Required unless secretsStore is used: an existing Secret with FALCONCTL_OPT_CID, and optionally
+# FALCONCTL_OPT_PROVISIONING_TOKEN.
 # When imageAnalyzer.enabled is true, the same secret must also contain AGENT_CLIENT_ID,
-# AGENT_CLIENT_SECRET, and AGENT_CID. Credentials are not mixed across sources: with
-# falconSecret, imageAnalyzer.crowdstrikeConfig.clientID/clientSecret must be empty.
+# AGENT_CLIENT_SECRET, and AGENT_CID.
 # On GKE Autopilot, secretName must be "falcon-clusterguard-secret". "falcon-node-sensor-secret", the name the
 # falcon-sensor chart requires, is also accepted for migrated installs.
 falconSecret:
@@ -70,10 +62,10 @@ falconSecret:
 # Requires secrets-store-csi-driver and the appropriate provider addon to be installed.
 # One block configures every FCG workload:
 #   - Node sensor and clusterguard controller: FALCONCTL_OPT_CID (and optionally
-#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store rather than
-#     from falcon.cid or falconSecret.
+#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store instead of
+#     falconSecret.
 #   - Image Analyzer (when imageAnalyzer.enabled): AGENT_CLIENT_ID, AGENT_CLIENT_SECRET,
-#     and AGENT_CID (unless global.falcon.cid is set).
+#     and AGENT_CID.
 # Auth wiring (pod labels, serviceAccount annotations) is provider-specific and left to the
 # user via node/cluster/imageAnalyzer podLabels and serviceAccount.annotations.
 secretsStore:
@@ -432,8 +424,6 @@ imageAnalyzer:
 
   crowdstrikeConfig:
     enableKlogs: "false"
-    clientID: ""
-    clientSecret: ""
     agentRegion: "autodiscovery"
     agentMaxConsumerThreads: "1"
     # DaemonSet mode only. Container runtime on the nodes: docker, containerd, crio, or podman.
@@ -567,14 +557,11 @@ openshift:
 # These mirror the global values schema of the other falcon-platform subcharts.
 # Chart-level values take precedence over globals when both are set.
 global:
-  falcon:
-    cid:
   falconSecret:
     enabled: false
     secretName: ""
   containerRegistry:
     pullSecret: ""
-    configJSON: ""
   openshift:
     enabled: false
     createSCC: true

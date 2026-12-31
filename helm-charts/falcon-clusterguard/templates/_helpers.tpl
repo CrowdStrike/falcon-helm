@@ -559,10 +559,37 @@ Validate high level FCG components are configured properly
 Get Falcon CID
 */}}
 {{- define "falcon-clusterguard.falconCid" -}}
-{{- if and .Values.global.falcon.cid (not .Values.falcon.cid) -}}
-{{- .Values.global.falcon.cid -}}
+{{- $cid := (.Values.falcon).cid -}}
+{{- $globalCid := ((.Values.global).falcon).cid -}}
+{{- if and $globalCid (not $cid) -}}
+{{- $globalCid -}}
 {{- else -}}
-{{- .Values.falcon.cid | default "" -}}
+{{- $cid | default "" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Name of the Secret the chart creates for the Falcon credentials set as Helm values. The node
+sensor DaemonSet loads it, so on GKE Autopilot it takes the name the WorkloadAllowlist accepts.
+*/}}
+{{- define "falcon-clusterguard.inlineFalconSecretName" -}}
+{{- if .Values.gke.autopilot -}}
+falcon-clusterguard-secret
+{{- else -}}
+{{- printf "%s-falcon-secret" (include "falcon-clusterguard.fullname" . | trunc 49 | trimSuffix "-") -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Returns true when the chart creates the inline Falcon Secret: falconSecret is not used, and falcon.cid,
+global.falcon.cid, or falcon.provisioning_token is set. With secretsStore, the CSI env entries
+take precedence over the Secret's keys.
+*/}}
+{{- define "falcon-clusterguard.inlineFalconSecretEnabled" -}}
+{{- if and (or (include "falcon-clusterguard.falconCid" .) (.Values.falcon).provisioning_token) (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
+true
+{{- else -}}
+false
 {{- end -}}
 {{- end -}}
 
@@ -572,6 +599,7 @@ falcon.tags can be overridden per component in <component>.falcon; the other fal
 Usage: include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.nodeSensor)
 */}}
 {{- define "falcon-clusterguard.falconctlOptions" -}}
+{{- /* The CID and provisioning token are credentials, so they never reach a ConfigMap. */ -}}
 {{- $options := omit .root.Values.falcon "cid" "provisioning_token" -}}
 {{- range $key, $value := pick ((.component).falcon | default dict) "trace" "feature" "tags" -}}
 {{- if or $value (eq ($value | toString) "false") -}}

@@ -39,6 +39,9 @@ spec:
         openshift.io/scc: {{ include "falcon-clusterguard.nodeSccName" . }}
         {{- end }}
         checksum/configmap: {{ include (print $.Template.BasePath "/node-sensor/configmap.yaml") . | sha256sum | quote }}
+        {{- if include "falcon-clusterguard.inlineFalconSecretEnabled" . | eq "true" }}
+        checksum/falcon-secret: {{ include (print $.Template.BasePath "/falcon-secret.yaml") . | sha256sum | quote }}
+        {{- end }}
         {{- range $key, $value := .Values.nodeSensor.podAnnotations }}
         {{ $key }}: {{ $value | quote }}
         {{- end }}
@@ -199,6 +202,9 @@ spec:
             {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (include "falcon-clusterguard.csiEnabled" . | eq "true")) }}
             - secretRef:
                 name: {{ include "falcon-clusterguard.falconSecretName" . }}
+            {{- else if include "falcon-clusterguard.inlineFalconSecretEnabled" . | eq "true" }}
+            - secretRef:
+                name: {{ include "falcon-clusterguard.inlineFalconSecretName" . }}
             {{- end }}
           volumeMounts:
             - name: cs-config

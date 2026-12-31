@@ -155,7 +155,18 @@ args:
       echo "/opt/CrowdStrike/configure-cluster-id not found. Skipping.";
       else
       echo "Running /opt/CrowdStrike/configure-cluster-id";
+      {{- if .Values.node.gke.autopilot }}
       /opt/CrowdStrike/configure-cluster-id;
+      {{- else }}
+      delay=2;
+      until /opt/CrowdStrike/configure-cluster-id; do
+      status=$?;
+      if [ "$delay" -gt 8 ]; then exit "$status"; fi;
+      echo "Cluster ID lookup failed. Retrying in ${delay}s.";
+      sleep "$delay";
+      delay=$((delay * 2));
+      done;
+      {{- end }}
       fi
 {{- end -}}
 

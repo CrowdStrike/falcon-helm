@@ -1749,6 +1749,101 @@ class TestNextSteps(unittest.TestCase):
         text = self.next_steps({})
         self.assertIn("kubectl delete crd installguardowners.falcon.crowdstrike.com", text)
 
+    def test_no_credential_step_without_credential_values(self):
+        text = self.next_steps({"falconSecret": {"enabled": True, "secretName": "s"}})
+        self.assertNotIn("Move the credentials", text)
+        self.assertIn("2) Apply the InstallGuardOwner CRD", text)
+
+    def test_credential_step_comes_before_the_upgrade(self):
+        text = self.next_steps({"falcon": {"cid": CID}})
+        self.assertIn("2) Move the credentials to self-managed Secrets", text)
+        self.assertIn("3) Apply the InstallGuardOwner CRD", text)
+        self.assertLess(text.index("kubectl create secret generic falcon-secret"),
+                        text.index("helm upgrade falcon crowdstrike/falcon-platform"))
+        self.assertNotIn(CID, text)
+
+
+class TestCredentialValues(unittest.TestCase):
+    def plan(self, text):
+        out, _, _ = migrate(text)
+        return mig.falcon_secret_plan(out)
+
+    def test_no_plan_without_credential_values(self):
+        self.assertEqual(self.plan("falcon-sensor: {falconSecret: {enabled: true, secretName: s}, node: {enabled: true}}"), {})
+
+    def test_every_credential_value_is_listed(self):
+        plan = self.plan(f"""
+global: {{falcon: {{cid: {CID}}}, containerRegistry: {{configJSON: e30=}}}}
+falcon-sensor: {{falcon: {{provisioning_token: tok}}, node: {{enabled: true, image: {{registryConfigJSON: e30=}}}}}}
+falcon-image-analyzer: {{crowdstrikeConfig: {{clientID: a, clientSecret: b}}}}
+""")
+        self.assertEqual(plan["values"], [
+            "global.falcon.cid", "global.containerRegistry.configJSON", "falcon-clusterguard.falcon.provisioning_token",
+            "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID",
+            "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret",
+            "falcon-clusterguard.image.registryConfigJSON",
+        ])
+        self.assertEqual(plan["secret"], "falcon-secret")
+        self.assertEqual(plan["keys"], ["FALCONCTL_OPT_CID", "FALCONCTL_OPT_PROVISIONING_TOKEN", "AGENT_CLIENT_ID",
+                                        "AGENT_CLIENT_SECRET", "AGENT_CID"])
+        self.assertEqual(plan["pull_secret"], "crowdstrike-pull-secret")
+        self.assertTrue(plan["global"])
+
+    def test_values_are_kept_in_the_output(self):
+        # The values still work, so the migration only warns about them.
+        _, fcg, _ = migrate(f"falcon-sensor: {{falcon: {{cid: {CID}}}, node: {{enabled: true}}}}")
+        self.assertEqual(fcg["falcon"]["cid"], CID)
+
+    def test_existing_falcon_secret_gets_the_keys(self):
+        plan = self.plan("falcon-sensor: {falconSecret: {enabled: true, secretName: s}, node: {enabled: true}}\n"
+                         "falcon-image-analyzer: {crowdstrikeConfig: {clientID: a, clientSecret: b}}")
+        self.assertEqual(plan["secret"], "s")
+        self.assertTrue(plan["existing"])
+        self.assertEqual(plan["keys"], ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"])
+
+    def test_secrets_store_needs_no_falcon_secret(self):
+        plan = self.plan("falcon-sensor: {falcon: {provisioning_token: t}, secretsStore: {enabled: true}, "
+                         "node: {enabled: true}}")
+        self.assertIsNone(plan["secret"])
+        self.assertTrue(plan["secrets_store"])
+        self.assertIn("add each one to your secret store", mig.falcon_secret_steps(plan))
+
+    def test_gke_autopilot_uses_the_other_allowlisted_name(self):
+        # FCG names its own Secret for the inline values falcon-clusterguard-secret and removes it in the upgrade.
+        plan = self.plan(f"falcon-sensor: {{falcon: {{cid: {CID}}}, node: {{enabled: true, gke: {{autopilot: true}}}}}}")
+        self.assertEqual(plan["secret"], "falcon-node-sensor-secret")
+
+    def test_steps_name_the_values_to_set_and_remove(self):
+        steps = mig.falcon_secret_steps(self.plan(
+            f"falcon-sensor: {{falcon: {{cid: {CID}}}, node: {{enabled: true, image: {{registryConfigJSON: e30=}}}}}}"))
+        self.assertIn("--from-env-file=falcon.env", steps)
+        self.assertIn("Set falcon-clusterguard.falconSecret.enabled=true and "
+                      "falcon-clusterguard.falconSecret.secretName=falcon-secret.", steps)
+        self.assertIn("Set falcon-clusterguard.image.pullSecret=crowdstrike-pull-secret.", steps)
+        self.assertIn("Remove falcon-clusterguard.falcon.cid, falcon-clusterguard.image.registryConfigJSON.", steps)
+        self.assertNotIn(CID, steps)
+        self.assertNotIn("e30=", steps)
+
+    def test_steps_use_global_falcon_secret_with_a_global_block(self):
+        steps = mig.falcon_secret_steps(self.plan(f"global: {{falcon: {{cid: {CID}}}}}\nfalcon-sensor: {{node: {{enabled: true}}}}"))
+        self.assertIn("Set global.falconSecret.enabled=true", steps)
+
+    def test_following_the_steps_renders(self):
+        if not shutil.which("helm"):
+            self.skipTest("helm is not on PATH")
+        out, fcg, _ = migrate(f"""
+falcon-sensor: {{falcon: {{cid: {CID}, provisioning_token: tok}}, node: {{enabled: true, image: {{registryConfigJSON: e30=}}}}}}
+falcon-image-analyzer: {{crowdstrikeConfig: {{clientID: a, clientSecret: b}}}}
+""", fcg_image_tag=TAG)
+        plan = mig.falcon_secret_plan(out)
+        for path in plan["values"]:
+            *parent, key = path.split(".")
+            del mig.get_nested(out, *parent)[key]
+        fcg["falconSecret"] = {"enabled": True, "secretName": plan["secret"]}
+        fcg["image"]["pullSecret"] = plan["pull_secret"]
+        self.assertIsNone(mig.validate_with_helm(out, str(FCG_CHART), mig.make_yaml()))
+        self.assertEqual(mig.falcon_secret_plan(out), {})
+
 
 def nested(path, value):
     """A falcon-platform values mapping with value at path."""

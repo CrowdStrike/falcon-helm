@@ -275,6 +275,125 @@ def apply_overrides(migrated: dict, admission_control_override, image_analyzer_o
             fcg["imageAnalyzer"]["enabled"] = image_analyzer_override
 
 
+# Credentials that FCG and falcon-platform still accept as Helm values but are deprecated, because Helm stores
+# release values unencrypted. (path in the migrated values, falconSecret key). A key of None is a registry
+# credential, which belongs in a docker-registry Secret instead.
+CREDENTIAL_VALUES = [
+    (("global", "falcon", "cid"), "FALCONCTL_OPT_CID"),
+    (("global", "containerRegistry", "configJSON"), None),
+    (("falcon-clusterguard", "falcon", "cid"), "FALCONCTL_OPT_CID"),
+    (("falcon-clusterguard", "falcon", "provisioning_token"), "FALCONCTL_OPT_PROVISIONING_TOKEN"),
+    (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientID"), "AGENT_CLIENT_ID"),
+    (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientSecret"), "AGENT_CLIENT_SECRET"),
+    (("falcon-clusterguard", "image", "registryConfigJSON"), None),
+]
+DEFAULT_FALCON_SECRET_NAME = "falcon-secret"
+DEFAULT_PULL_SECRET_NAME = "crowdstrike-pull-secret"
+IAR_SECRET_KEYS = ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"]
+
+
+def credential_values(migrated: dict) -> list:
+    """Dotted paths of the deprecated credential values set in the migrated values, with their falconSecret key."""
+    return [(".".join(path), key) for path, key in CREDENTIAL_VALUES if get_nested(migrated, *path) not in (None, "")]
+
+
+def falcon_secret_plan(migrated: dict) -> dict:
+    """What the user creates to move the credential values to self-managed Secrets, or {} when none are set.
+
+      values         dotted paths of the credential values to remove from the migrated values
+      secret         falconSecret name, or None when secretsStore already supplies the Falcon credentials
+      existing       True when the values already use that falconSecret, so the keys are added to it
+      secrets_store  True when secretsStore supplies the Falcon credentials, so they go in the store instead
+      keys           keys the falconSecret needs
+      pull_secret    docker-registry Secret name, or None
+      namespace      FCG namespace
+      global         True when the values have a global block, so global.falconSecret covers every chart
+    """
+    found = credential_values(migrated)
+    if not found:
+        return {}
+    fcg = migrated.get("falcon-clusterguard") or {}
+    glob = migrated.get("global") or {}
+    keys = list(dict.fromkeys(key for _, key in found if key))
+    secrets_store = bool(get_nested(fcg, "secretsStore", "enabled") or get_nested(glob, "secretsStore", "enabled"))
+    current = next((s for s in (fcg.get("falconSecret"), glob.get("falconSecret")) if (s or {}).get("enabled")), {})
+    secret = None
+    if keys and not secrets_store:
+        # The image analyzer needs all three AGENT_* keys in the Secret, and a new Secret needs the CID for every
+        # FCG workload.
+        if get_nested(fcg, "imageAnalyzer", "enabled"):
+            keys += [k for k in IAR_SECRET_KEYS if k not in keys]
+        if current.get("secretName"):
+            secret = current["secretName"]
+        else:
+            keys = list(dict.fromkeys(["FALCONCTL_OPT_CID"] + keys))
+            # GKE Autopilot WorkloadAllowlists accept only falcon-clusterguard-secret and falcon-node-sensor-secret.
+            # FCG gives its Secret for the inline values the first name and removes it in the upgrade to
+            # falconSecret, so a new Secret takes the second.
+            autopilot = bool(get_nested(fcg, "gke", "autopilot"))
+            secret = "falcon-node-sensor-secret" if autopilot else DEFAULT_FALCON_SECRET_NAME
+    return {
+        "values": [path for path, _ in found],
+        "secret": secret,
+        "existing": bool(secret and current.get("secretName")),
+        "secrets_store": bool(keys) and secrets_store,
+        "keys": keys if secret else [],
+        "pull_secret": DEFAULT_PULL_SECRET_NAME if any(key is None for _, key in found) else None,
+        "namespace": fcg.get("namespaceOverride") or "falcon-system",
+        "global": "global" in migrated,
+    }
+
+
+def credential_warning(plan: dict) -> str:
+    """Migration warning for the credential values in the migrated values. Never includes the values."""
+    return (
+        f"The migrated values set credentials as Helm values: {', '.join(plan['values'])}. They still work, but "
+        "Helm stores release values unencrypted, and support for them will be removed in a future release. "
+        "Move them to a falconSecret Secret as shown in the next steps."
+    )
+
+
+def falcon_secret_steps(plan: dict) -> str:
+    """Next-steps text for moving the credential values to self-managed Secrets. Never includes the values.
+
+    The commands read the values from files instead of the command line, so they don't end up in shell history or
+    process listings.
+    """
+    ns = plan["namespace"]
+    secret_scope = "global.falconSecret" if plan["global"] else "falcon-clusterguard.falconSecret"
+    lines = ["   The migrated values set credentials as Helm values. They still work, but Helm stores release",
+             "   values unencrypted, and support for them will be removed in a future release. To move them:"]
+    if plan["secrets_store"]:
+        lines += ["", "   secretsStore supplies the Falcon credentials, so add each one to your secret store instead",
+                  "   (see \"Secrets Store CSI Driver Integration\" in the falcon-clusterguard README)."]
+    if plan["secret"]:
+        lines += ["", "   Write each value to a file only you can read, one KEY=value per line:", "",
+                  "     umask 077; ${EDITOR:-vi} falcon.env", ""]
+        lines += [f"       {k}=<value>" for k in plan["keys"]]
+        if plan["existing"]:
+            lines += ["", f"   Add the keys to your existing Secret {plan['secret']}:", "",
+                      f"     kubectl create secret generic {plan['secret']} -n {ns} --from-env-file=falcon.env \\",
+                      "       --dry-run=client -o yaml | kubectl apply -f -"]
+        else:
+            lines += ["", "   Then create the Secret:", "",
+                      f"     kubectl create secret generic {plan['secret']} -n {ns} --from-env-file=falcon.env"]
+        lines += ["     rm falcon.env"]
+    if plan["pull_secret"]:
+        lines += ["", "   Create the image pull Secret from a Docker config.json that is logged in to the registry:", "",
+                  f"     kubectl create secret docker-registry {plan['pull_secret']} -n {ns} \\",
+                  "       --from-file=.dockerconfigjson=$HOME/.docker/config.json"]
+    lines += ["", "   Then edit the migrated values file:", ""]
+    if plan["secret"] and not plan["existing"]:
+        lines += [f"     - Set {secret_scope}.enabled=true and {secret_scope}.secretName={plan['secret']}."]
+    if plan["pull_secret"]:
+        pull_value = "global.containerRegistry.pullSecret" if plan["global"] else "falcon-clusterguard.image.pullSecret"
+        lines += [f"     - Set {pull_value}={plan['pull_secret']}."]
+    lines += [f"     - Remove {', '.join(plan['values'])}."]
+    lines += ["", "   The previous release revisions still store the old values, so rotate these credentials after the",
+              "   upgrade."]
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # Input checks
 # ---------------------------------------------------------------------------
@@ -602,9 +721,8 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
     if cs_config.get("existingSecret"):
         warnings.append(
             f"falcon-image-analyzer.crowdstrikeConfig.existingSecret='{cs_config['existingSecret']}' "
-            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from "
-            "falconSecret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or "
-            "imageAnalyzer.crowdstrikeConfig.clientID/clientSecret."
+            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from the "
+            "falconSecret Secret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or secretsStore."
         )
     if ia.get("crowdstrikeConfig", {}).get("clientID") and get_nested(fcg, "falconSecret", "enabled"):
         warnings.append(
@@ -1601,6 +1719,8 @@ def _detect_release(preferred_names=("falcon-platform",)):
 
 def print_next_steps(output_path, primary_input, release_name, release_ns, migrated_values):
     """Print helm upgrade command and verification steps after a successful migration."""
+    plan = falcon_secret_plan(migrated_values)
+    step = iter(range(1, 10))
     fcg = migrated_values.get("falcon-clusterguard") or {}
     fcg_ns = fcg.get("namespaceOverride") or release_ns or "falcon-system"
     node_enabled    = (fcg.get("nodeSensor") or {}).get("enabled", True)
@@ -1612,22 +1732,26 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
     print("  Next steps")
     print(sep)
     print(f"""
-1) Review the migrated values file:
+{next(step)}) Review the migrated values file:
 
    diff {primary_input} {output_path}
-
-2) Apply the InstallGuardOwner CRD that FCG adds. helm upgrade doesn't install CRDs, so the
+""")
+    if plan:
+        print(f"{next(step)}) Move the credentials to self-managed Secrets:\n")
+        print(falcon_secret_steps(plan))
+        print()
+    print(f"""{next(step)}) Apply the InstallGuardOwner CRD that FCG adds. helm upgrade doesn't install CRDs, so the
    upgrade fails without it. Use the falcon-platform chart version that you upgrade to:
 
    helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
 
-3) Run helm upgrade:
+{next(step)}) Run helm upgrade:
 
    helm upgrade {release_name} crowdstrike/falcon-platform \\
      -n {release_ns} \\
      -f {output_path}
 
-4) Verify the upgrade:
+{next(step)}) Verify the upgrade:
 """)
     if node_enabled:
         node_ds = ((fcg.get("nodeSensor") or {}).get("daemonset") or {}).get("name") or "falcon-sensor"
@@ -1645,12 +1769,12 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
     print(f"   # All FCG pods")
     print(f"   kubectl get pods -n {fcg_ns} -l app.kubernetes.io/instance={release_name}")
     print(f"""
-5) Clean up deprecated namespaces once stable:
+{next(step)}) Clean up deprecated namespaces once stable:
 
    kubectl delete ns falcon-kac falcon-image-analyzer
 """)
     if node_enabled:
-        print(f"""6) To remove FCG from the cluster permanently later:
+        print(f"""{next(step)}) To remove FCG from the cluster permanently later:
 
    helm uninstall does not remove /opt/CrowdStrike from the nodes. After you uninstall the release,
    install a separate cleanup release with the same values, wait for the cleanup to complete on
@@ -1889,6 +2013,9 @@ def main():
                        fcg_image_digest=fcg_image_digest)
     apply_overrides(migrated, admission_control_override, image_analyzer_override)
     carry_comments(comment_sources(values), migrated, warnings)
+    credential_plan = falcon_secret_plan(migrated)
+    if credential_plan:
+        warnings.append(credential_warning(credential_plan))
 
     if warnings:
         print("\nMIGRATION WARNINGS — review these before applying:", file=sys.stderr)

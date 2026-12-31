@@ -113,21 +113,16 @@ after validateNoLTSComponents, so node mode gets the LTS error.
 {{- end -}}
 {{- end }}
 
-{{/*
-Deprecated credential values set for falcon-clusterguard, one "<value>: <replacement>" line each. NOTES.txt warns
-about each one, since Helm doesn't show subchart NOTES. The values still work, but Helm stores release values
-unencrypted.
-*/}}
 {{- define "falcon-platform.deprecatedInlineCredentials" -}}
 {{- $fcg := index .Values "falcon-clusterguard" | default dict -}}
 {{- $set := list -}}
+{{- if (.Values.global.falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if .Values.global.containerRegistry.configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
 {{- if $fcg.enabled -}}
-{{- if ((.Values.global).falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
-{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
-{{- if ($fcg.falcon).cid -}}{{- $set = append $set "falcon-clusterguard.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret" -}}{{- end -}}
-{{- if ($fcg.falcon).provisioning_token -}}{{- $set = append $set "falcon-clusterguard.falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the global.falconSecret Secret" -}}{{- end -}}
-{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientID -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the global.falconSecret Secret" -}}{{- end -}}
-{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientSecret -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the global.falconSecret Secret" -}}{{- end -}}
+{{- if ($fcg.falcon).cid -}}{{- $set = append $set "falcon-clusterguard.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if ($fcg.falcon).provisioning_token -}}{{- $set = append $set "falcon-clusterguard.falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientID -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientSecret -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if ($fcg.image).registryConfigJSON -}}{{- $set = append $set "falcon-clusterguard.image.registryConfigJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
 {{- end -}}
 {{- join "\n" $set -}}

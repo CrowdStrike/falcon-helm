@@ -24,9 +24,12 @@
                 "null",
                 "string"
               ],
+              "description": "Falcon Customer ID (CID)",
               "deprecated": true,
-              "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_CID in global.falconSecret or global.secretsStore.",
-              "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$"
+              "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
+              "example": [
+                "1234567890ABCDEF1234567890ABCDEF-12"
+              ]
             }
           }
         },
@@ -54,9 +57,12 @@
               "description": "Existing Kubernetes docker registry secret for accessing private registries"
             },
             "configJSON": {
-              "type": "string",
-              "deprecated": true,
-              "description": "Deprecated: will be removed in a future release. Set global.containerRegistry.pullSecret to an existing docker-registry Secret."
+              "type": [
+                "null",
+                "string"
+              ],
+              "description": "Base64 encoded docker config json for accessing private registries",
+              "deprecated": true
             }
           }
         },

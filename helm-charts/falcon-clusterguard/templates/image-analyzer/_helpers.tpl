@@ -96,7 +96,7 @@ secret (falcon-clusterguard.csiSecretName) in the shared namespace. Otherwise
 {{- end -}}
 
 {{/*
-Returns true when both IAR clientID and clientSecret are set with the deprecated Helm values (chart creates the secret).
+Returns true when both IAR clientID and clientSecret are provided (chart creates the secret).
 */}}
 {{- define "falcon-clusterguard.iarShouldCreateClientCredsInSecret" -}}
 {{- $hasClientId := .Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim -}}
@@ -225,16 +225,16 @@ matching the node sensor and clusterguard controller SCCs.
 {{/*
 Validate IAR credential configuration.
 The client ID, client secret, and CID must all come from the same source:
+  - Helm values: imageAnalyzer.crowdstrikeConfig.clientID/clientSecret + falcon.cid
   - falconSecret: AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID keys in the existing secret
   - secretsStore: falcon-client-id, falcon-client-secret, falcon-cid secrets in the store
-  - Deprecated Helm values: imageAnalyzer.crowdstrikeConfig.clientID/clientSecret + falcon.cid
 CID-in-values with falconSecret/secretsStore is rejected by validateOneOfFalconCidOrFalconSecret
 and the SecretProviderClasses; this helper rejects client credentials in values with either.
 */}}
 {{- define "falcon-clusterguard.validateIarCredentials" -}}
 {{- $errors := list -}}
 
-{{- /* Exactly one source supplies all IAR credentials: falconSecret, secretsStore, or the deprecated Helm values. */ -}}
+{{- /* Exactly one source supplies all IAR credentials: Helm values, falconSecret, or secretsStore. */ -}}
 {{- $secretEnabled := include "falcon-clusterguard.falconSecretEnabled" . | eq "true" -}}
 {{- $csiEnabled := include "falcon-clusterguard.csiEnabled" . | eq "true" -}}
 {{- $hasClientId := ne (.Values.imageAnalyzer.crowdstrikeConfig.clientID | default "" | trim) "" -}}

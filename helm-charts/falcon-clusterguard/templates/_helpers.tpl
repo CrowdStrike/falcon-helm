@@ -335,7 +335,7 @@ value fails the install, instead of GKE Autopilot rejecting the DaemonSet.
 {{- if .Values.gke.autopilot -}}
   {{- $falconSecretName := include "falcon-clusterguard.falconSecretName" . -}}
   {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (has $falconSecretName (list "falcon-clusterguard-secret" "falcon-node-sensor-secret"))) -}}
-  {{- fail "falconSecret.secretName must be \"falcon-clusterguard-secret\" when GKE Autopilot is enabled" -}}
+  {{- fail "falconSecret.secretName must be \"falcon-clusterguard-secret\" or \"falcon-node-sensor-secret\" when GKE Autopilot is enabled" -}}
   {{- end -}}
   {{- if .Values.nodeSensor.guardian.proxy.enabled -}}
     {{- if ne .Values.nodeSensor.guardian.proxy.tlsSecretName "falcon-proxy-tls" -}}
@@ -556,57 +556,39 @@ Validate high level FCG components are configured properly
 {{- end -}}
 
 {{/*
-Get Falcon CID from the deprecated inline values (falcon.cid or global.falcon.cid). These values are not in
-values.yaml, so every lookup is nil-safe.
+Get Falcon CID
 */}}
 {{- define "falcon-clusterguard.falconCid" -}}
-{{- $cid := (.Values.falcon).cid -}}
-{{- $globalCid := ((.Values.global).falcon).cid -}}
-{{- if and $globalCid (not $cid) -}}
-{{- $globalCid -}}
+{{- if and (.Values.global.falcon).cid (not .Values.falcon.cid) -}}
+{{- .Values.global.falcon.cid -}}
 {{- else -}}
-{{- $cid | default "" -}}
+{{- .Values.falcon.cid | default "" -}}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Name of the Secret the chart creates for the Falcon credentials set with the deprecated inline values. The node
-sensor DaemonSet loads it, so on GKE Autopilot it takes the name the WorkloadAllowlist accepts.
-*/}}
 {{- define "falcon-clusterguard.inlineFalconSecretName" -}}
 {{- if .Values.gke.autopilot -}}
 falcon-clusterguard-secret
 {{- else -}}
-{{- printf "%s-falcon-secret" (include "falcon-clusterguard.fullname" . | trunc 49 | trimSuffix "-") -}}
+{{- printf "%s-falcon-secret" (include "falcon-clusterguard.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 
-{{/*
-Returns true when the chart creates the inline Falcon Secret: falconSecret is not used, and the deprecated
-falcon.cid, global.falcon.cid, or falcon.provisioning_token is set. With secretsStore, the CSI env entries
-take precedence over the Secret's keys.
-*/}}
 {{- define "falcon-clusterguard.inlineFalconSecretEnabled" -}}
-{{- if and (or (include "falcon-clusterguard.falconCid" .) (.Values.falcon).provisioning_token) (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
+{{- if and (or (include "falcon-clusterguard.falconCid" .) .Values.falcon.provisioning_token) (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
 true
-{{- else -}}
-false
 {{- end -}}
 {{- end -}}
 
-{{/*
-Deprecated inline credential values that are set, one "<value>: <replacement>" line each. NOTES.txt warns about
-each one. The values still work, but Helm stores release values unencrypted.
-*/}}
 {{- define "falcon-clusterguard.deprecatedInlineCredentials" -}}
 {{- $set := list -}}
-{{- if (.Values.falcon).cid -}}{{- $set = append $set "falcon.cid: set FALCONCTL_OPT_CID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
-{{- if (.Values.falcon).provisioning_token -}}{{- $set = append $set "falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
-{{- if ((.Values.global).falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
-{{- if (.Values.imageAnalyzer.crowdstrikeConfig).clientID -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
-{{- if (.Values.imageAnalyzer.crowdstrikeConfig).clientSecret -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.falcon.cid -}}{{- $set = append $set "falcon.cid: set FALCONCTL_OPT_CID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.falcon.provisioning_token -}}{{- $set = append $set "falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if (.Values.global.falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
+{{- if .Values.imageAnalyzer.crowdstrikeConfig.clientID -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.imageAnalyzer.crowdstrikeConfig.clientSecret -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
 {{- if .Values.image.registryConfigJSON -}}{{- $set = append $set "image.registryConfigJSON: create a docker-registry Secret and set image.pullSecret" -}}{{- end -}}
-{{- if ((.Values.global).containerRegistry).configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
+{{- if .Values.global.containerRegistry.configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
 {{- join "\n" $set -}}
 {{- end -}}
 
@@ -616,7 +598,6 @@ falcon.tags can be overridden per component in <component>.falcon; the other fal
 Usage: include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.nodeSensor)
 */}}
 {{- define "falcon-clusterguard.falconctlOptions" -}}
-{{- /* The CID and provisioning token are credentials, so they never reach a ConfigMap. */ -}}
 {{- $options := omit .root.Values.falcon "cid" "provisioning_token" -}}
 {{- range $key, $value := pick ((.component).falcon | default dict) "trace" "feature" "tags" -}}
 {{- if or $value (eq ($value | toString) "false") -}}
@@ -649,8 +630,7 @@ Get Falcon secret name
 {{- end -}}
 
 {{/*
-Validate the Falcon credentials have exactly one source. The error names only falconSecret and secretsStore:
-the inline falcon.cid still works but is deprecated.
+Validate exactly one of falcon.cid, falconSecret, or secretsStore is configured.
 */}}
 {{- define "falcon-clusterguard.validateOneOfFalconCidOrFalconSecret" -}}
 {{- $hasCid := include "falcon-clusterguard.falconCid" . -}}
@@ -659,7 +639,7 @@ the inline falcon.cid still works but is deprecated.
 {{- $csiEnabled := (include "falcon-clusterguard.csiEnabled" . | eq "true") -}}
 
 {{- if and (not $hasCid) (or (not $secretEnabled) (not $hasSecret)) (not $csiEnabled) -}}
-{{- fail "Falcon credentials must come from a self-managed secret. Set falconSecret.enabled=true and falconSecret.secretName to an existing Secret with FALCONCTL_OPT_CID, or configure secretsStore. See \"Using Existing Kubernetes Secrets\" in the chart README." }}
+{{- fail "Set falconSecret.enabled=true and falconSecret.secretName to an existing Secret with FALCONCTL_OPT_CID, or configure secretsStore. See \"Using Existing Kubernetes Secrets\" in the chart README." }}
 {{- end -}}
 
 {{- if and ($hasCid) ($secretEnabled) -}}
@@ -679,13 +659,11 @@ Get container registry pull secret name
 {{- end -}}
 
 {{/*
-Get container registry config JSON from the deprecated image.registryConfigJSON or
-global.containerRegistry.configJSON. These values are not in values.yaml, so every lookup is nil-safe.
+Get container registry config JSON
 */}}
 {{- define "falcon-clusterguard.registryConfigJson" -}}
-{{- $globalConfigJson := ((.Values.global).containerRegistry).configJSON -}}
-{{- if and $globalConfigJson (not .Values.image.registryConfigJSON) -}}
-{{- $globalConfigJson -}}
+{{- if and .Values.global.containerRegistry.configJSON (not .Values.image.registryConfigJSON) -}}
+{{- .Values.global.containerRegistry.configJSON -}}
 {{- else -}}
 {{- .Values.image.registryConfigJSON | default "" -}}
 {{- end -}}

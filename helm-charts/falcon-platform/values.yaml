@@ -11,13 +11,12 @@ createComponentNamespaces: false
 global:
   # Must be updated for every falcon-platform chart version.
   helmChart: "falcon-platform-2.0.0"
-  # Global Falcon Secret configuration (required unless global.secretsStore is used)
-  # Use an existing Kubernetes secret containing sensitive Falcon configuration values, because Helm stores
-  # release values unencrypted.
+  # Global Falcon Secret configuration
+  # Use an existing Kubernetes secret containing sensitive Falcon configuration values
   # Secret must be in the same namespace as the installed namespace
-  # Required data for falcon-clusterguard and the falcon-sensor container sensor:
+  # Required data for falcon-sensor and falcon-kac:
   #   - FALCONCTL_OPT_CID
-  # Required data for the falcon-clusterguard image analyzer:
+  # Required data for falcon-image-analyzer:
   #   - AGENT_CLIENT_ID
   #   - AGENT_CLIENT_SECRET
   #   - AGENT_CID

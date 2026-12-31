@@ -1,5 +1,3 @@
-# Deprecated inline credentials, kept so CI covers the backward-compatible path. New installs use
-# global.falconSecret.
 global:
   falcon:
     cid: 1234567890ABCDEF1234567890ABCDEF-12

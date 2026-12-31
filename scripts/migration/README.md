@@ -475,21 +475,15 @@ falcon-clusterguard:
 ## After migration
 
 1. **Review the full diff** before applying to a production cluster.
-2. **Move credentials to a `falconSecret`** — the script carries credentials set as Helm values, such as
-   `global.falcon.cid`, `falcon.cid`, `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret`, and
-   `image.registryConfigJSON`, into the output unchanged, because they still work. Helm stores release values
-   unencrypted, and support for them will be removed in a future release, so the script warns about each one and
-   prints a next step that creates a `falconSecret` Secret and an image pull Secret from files and lists the
-   values to set and remove. The commands never include the credential values. With `secretsStore`, add the
-   credentials to the secret store instead. See
+2. **Move credentials to a `falconSecret`** — the script keeps credentials set as Helm values. It warns about
+   each one and, unless you use `--dry-run`, prints the commands to create the Secrets. If
+   `falcon-clusterguard.falconSecret` or `secretsStore` is enabled, the image analyzer reads its client ID and
+   secret from there, so `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed. See
    [Using Existing Kubernetes Secrets](../../helm-charts/falcon-clusterguard/README.md#using-existing-kubernetes-secrets).
-3. **Confirm image analyzer credentials** — if `falcon-clusterguard.falconSecret` or `secretsStore`
-   is enabled, the image analyzer reads its client ID and secret from there, so
-   `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
-4. **Review the warnings** — each one names a key that was dropped or needs manual review.
-5. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
+3. **Review the warnings** — each one names a key that was dropped or needs manual review.
+4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
    fails without it. The script prints the command as a next step.
-6. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
+5. **Plan for permanent removal** — `helm uninstall` does not remove `/opt/CrowdStrike` from the nodes. The script
    drops `falcon-sensor.node.hooks` and `falcon-sensor.node.cleanupOnly`, and never sets `cleanupOnly` in the
    migrated values. To remove FCG from the cluster permanently, uninstall FCG, then install a separate release with
    `falcon-clusterguard.cleanupOnly=true`, and delete the CRD. The script prints these commands as the last next
@@ -590,10 +584,6 @@ falcon-clusterguard:
       clientID: "<falcon-api-client-id>"
       clientSecret: "<falcon-api-client-secret>"
 ```
-
-This input sets credentials as Helm values, so the script also warns about `global.falcon.cid`,
-`falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID`, and `clientSecret`, and prints the commands to
-move them to a `falconSecret`.
 
 ## Running the tests
 

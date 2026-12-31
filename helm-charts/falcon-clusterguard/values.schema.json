@@ -37,8 +37,7 @@
                 },
                 "registryConfigJSON": {
                     "type": ["null", "string"],
-                    "deprecated": true,
-                    "description": "Deprecated: will be removed in a future release. Set image.pullSecret to an existing docker-registry Secret."
+                    "deprecated": true
                 },
                 "tag": {
                     "type": ["null", "string"]
@@ -76,14 +75,12 @@
         },
         "falcon": {
             "type": "object",
-            "$comment": "Unknown keys are rejected: every key becomes a FALCONCTL_OPT_* ConfigMap entry, so a key such as Cid would put a credential in a ConfigMap.",
-            "additionalProperties": false,
             "properties": {
                 "cid": {
                     "type": ["null", "string"],
                     "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-                    "deprecated": true,
-                    "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_CID in falconSecret or secretsStore."
+                    "examples": ["1234567890ABCDEF1234567890ABCDEF-12"],
+                    "deprecated": true
                 },
                 "cloud": {
                     "type": ["null", "string"],
@@ -115,8 +112,7 @@
                 },
                 "provisioning_token": {
                     "type": ["null", "string"],
-                    "deprecated": true,
-                    "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_PROVISIONING_TOKEN in falconSecret or secretsStore."
+                    "deprecated": true
                 }
             }
         },
@@ -663,13 +659,15 @@
                         },
                         "clientID": {
                             "type": "string",
-                            "deprecated": true,
-                            "description": "Deprecated: will be removed in a future release. Set AGENT_CLIENT_ID in falconSecret or secretsStore."
+                            "description": "CrowdStrike Oauth Client ID (must be provided with clientSecret as a pair)",
+                            "examples": ["1234567890abcdef1234567890abcdef"],
+                            "deprecated": true
                         },
                         "clientSecret": {
                             "type": "string",
-                            "deprecated": true,
-                            "description": "Deprecated: will be removed in a future release. Set AGENT_CLIENT_SECRET in falconSecret or secretsStore."
+                            "description": "CrowdStrike Oauth Client Secret (must be provided with clientID as a pair)",
+                            "examples": ["1234567890abcdef1234567890abcdef12345678"],
+                            "deprecated": true
                         },
                         "agentRegion": {
                             "type": "string",
@@ -853,8 +851,7 @@
                         "cid": {
                             "type": ["null", "string"],
                             "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-                            "deprecated": true,
-                            "description": "Deprecated: will be removed in a future release. Set FALCONCTL_OPT_CID in global.falconSecret or global.secretsStore."
+                            "deprecated": true
                         }
                     }
                 },
@@ -874,11 +871,7 @@
                     "type": "object",
                     "properties": {
                         "pullSecret": { "type": "string" },
-                        "configJSON": {
-                            "type": "string",
-                            "deprecated": true,
-                            "description": "Deprecated: will be removed in a future release. Set global.containerRegistry.pullSecret to an existing docker-registry Secret."
-                        }
+                        "configJSON": { "type": "string", "deprecated": true }
                     }
                 },
                 "openshift": {

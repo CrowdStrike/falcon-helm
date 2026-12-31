@@ -122,17 +122,13 @@ Monitor components:
 
 ## WARNING: Credentials set as Helm values
 
-  These values set credentials directly. Helm stores release values unencrypted, so anyone who can
-  read the release Secrets in {{ $.Release.Namespace }} can read them. The values are deprecated and
-  will be removed in a future release, and setting one will then fail the install or upgrade.
-
-  Move each one to a self-managed secret, then remove it from your values:
+  Helm stores release values unencrypted. These values are deprecated and will be removed in a
+  future release. Move each one to a self-managed secret:
   {{- range splitList "\n" . }}
     - {{ . }}
   {{- end }}
 
-  See "Using Existing Kubernetes Secrets" in the falcon-platform README. Earlier release revisions
-  still store the old values, so rotate these credentials after you move them.
+  See "Using Existing Kubernetes Secrets" in the falcon-platform README.
 {{- end }}
 
 ## Troubleshooting

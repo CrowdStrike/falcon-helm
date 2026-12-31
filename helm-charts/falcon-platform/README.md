@@ -76,6 +76,8 @@ full list, including image analyzer API credentials.
 1. Set your environment variables:
 
    ```bash
+   export FALCON_CID=<your-falcon-cid>
+   export FALCON_SECRET_NAME=<your-falcon-secret-name>
    export FCG_IMAGE_REPO=<your-fcg-image-repository>
    export FCG_IMAGE_TAG=<your-fcg-image-tag>
    ```
@@ -87,21 +89,8 @@ full list, including image analyzer API credentials.
    helm repo update
    ```
 
-3. Create the FCG namespace, the Falcon credentials Secret, and the image pull Secret. See
-   [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets):
-
-   ```bash
-   kubectl create namespace falcon-system
-
-   # Write FALCONCTL_OPT_CID=<your-cid> to a file only you can read, then create the Secret from it.
-   umask 077; ${EDITOR:-vi} falcon.env
-   kubectl create secret generic falcon-secret -n falcon-system --from-env-file=falcon.env
-   rm falcon.env
-
-   # Create the image pull Secret from a Docker config.json that is logged in to the registry.
-   kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
-     --from-file=.dockerconfigjson=$HOME/.docker/config.json
-   ```
+3. Create the `falcon-system` namespace, the Falcon credentials Secret, and the image pull Secret, as
+   shown in [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 4. Install the chart. This deploys the FCG node sensor and clusterguard controller into
    `falcon-system`:
@@ -111,7 +100,7 @@ full list, including image analyzer API credentials.
      --namespace falcon-platform \
      --create-namespace \
      --set global.falconSecret.enabled=true \
-     --set global.falconSecret.secretName=falcon-secret \
+     --set global.falconSecret.secretName=$FALCON_SECRET_NAME \
      --set global.containerRegistry.pullSecret=crowdstrike-pull-secret \
      --set falcon-clusterguard.image.repository=$FCG_IMAGE_REPO \
      --set falcon-clusterguard.image.tag=$FCG_IMAGE_TAG
@@ -167,15 +156,15 @@ Values are applied in this order, with later levels overriding earlier ones:
 
 Every component reads these values. Component values override them.
 
-| Parameter                             | Default          | Description                                                                                                                                                           |
-|:--------------------------------------|:-----------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `global.falconSecret.enabled`         | `false`          | Read credentials from an existing secret. Required unless `global.secretsStore` is used. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets). |
-| `global.falconSecret.secretName`      | `""`             | Name of the existing secret                                                                                                                                           |
-| `global.containerRegistry.pullSecret` | `""`             | Name of an existing docker-registry Secret for pulling Falcon images                                                                                                  |
-| `global.openshift.enabled`            | `false`          | Enable OpenShift compatibility for FCG. The Falcon Container sensor isn't supported on OpenShift.                                                                     |
-| `global.openshift.createSCC`          | `true`           | Create SecurityContextConstraints. Set to `false` to manage SCCs outside of Helm.                                                                                     |
-| `global.secretsStore.*`               | —                | Secrets Store CSI Driver settings shared by every component. See [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration).                       |
-| `global.helmChart`                    | Set by the chart | Chart name and version that components report. Don't override it.                                                                                                     |
+| Parameter                             | Default          | Description                                                                                                                                     |
+|:--------------------------------------|:-----------------|:------------------------------------------------------------------------------------------------------------------------------------------------|
+| `global.falconSecret.enabled`         | `false`          | Read sensitive values from an existing Kubernetes secret. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).          |
+| `global.falconSecret.secretName`      | `""`             | Name of the existing secret                                                                                                                     |
+| `global.containerRegistry.pullSecret` | `""`             | Name of an existing image pull secret                                                                                                           |
+| `global.openshift.enabled`            | `false`          | Enable OpenShift compatibility for FCG. The Falcon Container sensor isn't supported on OpenShift.                                               |
+| `global.openshift.createSCC`          | `true`           | Create SecurityContextConstraints. Set to `false` to manage SCCs outside of Helm.                                                               |
+| `global.secretsStore.*`               | —                | Secrets Store CSI Driver settings shared by every component. See [Secrets Store CSI Driver Integration](#secrets-store-csi-driver-integration). |
+| `global.helmChart`                    | Set by the chart | Chart name and version that components report. Don't override it.                                                                               |
 
 > [!NOTE]
 > Existing secrets for `falconSecret` or `containerRegistry.pullSecret` must exist in each
@@ -194,9 +183,8 @@ Set FCG values under `falcon-clusterguard.*`. The
 | `falcon-clusterguard.clusterguardController.admissionControl.enabled` | Create the admission control webhook. Default: `false`                                                                                                                              |
 | `falcon-clusterguard.imageAnalyzer.enabled`                           | Deploy the image analyzer. Default: `false`. Needs API client credentials; see [Image Analyzer Credentials](/helm-charts/falcon-clusterguard/README.md#image-analyzer-credentials). |
 
-For example, to enable admission control and the image analyzer. The image analyzer reads its API
-client credentials from the `global.falconSecret` Secret (see
-[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)):
+For example, to enable admission control and the image analyzer, which reads its API client credentials from
+the `global.falconSecret` Secret:
 
 ```yaml
 global:
@@ -233,14 +221,12 @@ every value. Node mode (`falcon-sensor.node.enabled`) isn't supported in `falcon
 ### Using Existing Kubernetes Secrets
 
 > [!IMPORTANT]
-> Credentials must come from a Secret you create and manage (`global.falconSecret`) or from a secret store
-> ([`global.secretsStore`](#secrets-store-csi-driver-integration)), because Helm stores release values
-> unencrypted. Releases that still set credentials as Helm values, such as `global.falcon.cid`, keep working
-> for now, and the install output lists each one to move. Support for them will be removed in a future release.
-> The Falcon Container sensor also writes a CID set as a Helm value to its ConfigMap.
+> Credentials should come from a Secret you create and manage (`global.falconSecret`) or from a secret store
+> ([`global.secretsStore`](#secrets-store-csi-driver-integration)).
+> Releases that still set credentials as Helm values, such as `global.falcon.cid`, keep working for backwards compatibility.
+> However, support for them will be removed in a future release.
 
-Unless you use `global.secretsStore`, set `global.falconSecret.enabled=true` and
-`global.falconSecret.secretName` to an existing secret in each component's namespace:
+Read credentials from an existing secret in each component's namespace:
 
 | Key                                | Used by                                                                      |
 |:-----------------------------------|:-----------------------------------------------------------------------------|
@@ -250,36 +236,32 @@ Unless you use `global.secretsStore`, set `global.falconSecret.enabled=true` and
 | `AGENT_CLIENT_SECRET`              | FCG image analyzer. Required when it's enabled.                              |
 | `AGENT_CID`                        | FCG image analyzer. Required when it's enabled.                              |
 
-FCG reads one secret, in the FCG namespace. Create it before you install. Read the values from a file
-rather than the command line, so they don't end up in your shell history or the process list:
+FCG reads one secret, in the FCG namespace. Create it before you install:
 
 ```bash
 export FALCON_SECRET_NAME=<your-falcon-secret-name>
 
 kubectl create namespace falcon-system
-
-# falcon.env, one KEY=value per line:
-#   FALCONCTL_OPT_CID=<your-cid>
-# With the image analyzer enabled, also add:
-#   AGENT_CLIENT_ID=<api-client-id>
-#   AGENT_CLIENT_SECRET=<api-client-secret>
-#   AGENT_CID=<your-cid>
-umask 077; ${EDITOR:-vi} falcon.env
-kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system --from-env-file=falcon.env
-rm falcon.env
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
+  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID
 ```
 
-If the registry requires authentication, create a docker-registry Secret in the same namespace, from a
-Docker config.json that is logged in to the registry:
+When the image analyzer is enabled, add its keys to the same secret:
+
+```bash
+kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
+  --from-literal=FALCONCTL_OPT_CID=$FALCON_CID \
+  --from-literal=AGENT_CLIENT_ID=<falcon-api-client-id> \
+  --from-literal=AGENT_CLIENT_SECRET=<falcon-api-client-secret> \
+  --from-literal=AGENT_CID=$FALCON_CID
+```
+
+If the registry requires authentication, create an image pull Secret in the same namespace:
 
 ```bash
 kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
   --from-file=.dockerconfigjson=$HOME/.docker/config.json
 ```
-
-The Falcon Container sensor's injected pods pull the sensor image with the same Secret, so create it in
-each namespace in `falcon-sensor.container.image.pullSecrets.namespaces` too, and set
-`falcon-sensor.container.image.pullSecrets.enable=true`.
 
 Then install with the secrets:
 
@@ -292,6 +274,9 @@ helm install falcon-platform crowdstrike/falcon-platform -n falcon-platform \
   --set falcon-clusterguard.image.repository=$FCG_IMAGE_REPO \
   --set falcon-clusterguard.image.tag=$FCG_IMAGE_TAG
 ```
+
+With `falconSecret`, leave `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID` and
+`clientSecret` unset: the image analyzer reads them from the secret.
 
 ### Secrets Store CSI Driver Integration
 
@@ -334,7 +319,8 @@ and clusterguard controller, and `<release-fullname>-iar-csi` for the image anal
 sensor never mounts the image analyzer's API credentials.
 
 > [!NOTE]
-> With the secret store enabled, FCG reads every credential from it. Leave `falconSecret` unset.
+> With the secret store enabled, FCG reads every credential from it. `secretsStore` and `falconSecret`
+> cannot be used together.
 
 `global.secretsStore` sets the vault connection only. Azure Workload Identity also needs the
 ServiceAccount annotation and pod label on each component:
@@ -503,11 +489,6 @@ pip3 install ruamel.yaml
 python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --dry-run
 ```
 
-The script keeps credentials set as Helm values, such as `global.falcon.cid` and
-`imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret`, because they still work. They are deprecated,
-so it warns about each one and prints a next step that creates a `falcon-secret` Secret and a
-`crowdstrike-pull-secret` image pull Secret from files, and lists the values to set and remove.
-
 > [!NOTE]
 > The script has no default FCG image repository, tag, or digest yet. Pass `--fcg-image-repo`
 > and `--fcg-image-tag` (or `--fcg-image-digest`), or enter them when the script prompts.
@@ -521,8 +502,8 @@ manual attention before proceeding.
 python3 scripts/migration/migrate-to-fcg.py --platform-values my-values.yaml --fcg-image-repo <fcg-repo> --fcg-image-tag <fcg-tag> --output my-values-fcg.yaml
 ```
 
-If the script warns about credentials, create the Secrets it prints in the FCG namespace and edit the
-migrated file before you upgrade. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
+If the script warns about credentials set as Helm values, create the Secrets it prints and remove those
+values from the migrated file before you upgrade. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 **Diff the result:**
 ```bash
@@ -554,20 +535,10 @@ dropped or its value changed, are listed in a warning. Review the warnings, part
 ### Step 3 — Confirm the image analyzer settings
 
 The image analyzer now runs inside FCG, in the FCG namespace and from the FCG image. The migration
-script moves `falcon-image-analyzer.*` values to `falcon-clusterguard.imageAnalyzer.*`. Move
-`crowdstrikeConfig.clientID` and `clientSecret` to the `falconSecret` Secret as `AGENT_CLIENT_ID`,
-`AGENT_CLIENT_SECRET`, and `AGENT_CID`, then remove them from the migrated values:
-
-```yaml
-global:
-  falconSecret:
-    enabled: true
-    secretName: falcon-secret
-
-falcon-clusterguard:
-  imageAnalyzer:
-    enabled: true
-```
+script moves `falcon-image-analyzer.*` values to `falcon-clusterguard.imageAnalyzer.*`, including
+`crowdstrikeConfig.clientID` and `clientSecret`. Move them to the `global.falconSecret` Secret as
+`AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and `AGENT_CID`, along with the CID as `FALCONCTL_OPT_CID`, and remove
+them from the migrated values.
 
 Some settings move outside `imageAnalyzer` because FCG shares them across components:
 
@@ -575,7 +546,7 @@ Some settings move outside `imageAnalyzer` because FCG shares them across compon
 |------------------------------------------|------------------------------------------------------------------------------------------------------------|
 | `daemonset.enabled: true`                | `imageAnalyzer.mode: daemonset` (`agentRuntime`, `agentRuntimeSocket`, and `securityContext` move with it) |
 | `crowdstrikeConfig.clusterName`          | `clusterName` (top level)                                                                                  |
-| `crowdstrikeConfig.cid`                  | `falcon.cid`, if no FCG or global CID is set. Move it to the `falconSecret` Secret as `AGENT_CID`          |
+| `crowdstrikeConfig.cid`                  | `falcon.cid`, if no FCG or global CID is set                                                               |
 | `azure.*`                                | `azure.*` (top level)                                                                                      |
 | `gcp.enabled`                            | `gke.enabled`                                                                                              |
 | `openshift.sccName`                      | `openshift.iarSCCName`                                                                                     |
@@ -669,9 +640,6 @@ falcon-image-analyzer:
     clientSecret: "<falcon-api-client-secret>"
 ```
 
-The 1.x values above set credentials as Helm values. The script keeps them, because they still work, and warns
-about each one with the commands to move them to a `falcon-secret` Secret.
-
 **After (output of migration script):**
 ```yaml
 global:
@@ -726,7 +694,6 @@ falcon-clusterguard:
 To run the Falcon Container sensor with FCG, enable both `falcon-sensor` and `falcon-clusterguard`:
 
 ```yaml
-# Credentials for both, including the image analyzer's AGENT_* keys
 global:
   falconSecret:
     enabled: true
@@ -797,18 +764,13 @@ Either:
 #### `Credentials set as Helm values`
 
 The install or upgrade output shows this warning when your values set a credential, such as
-`global.falcon.cid`. These values still work, but they are deprecated and support for them will be
-removed in a future release. Create the secrets (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)),
-then remove the values from your values file in the same upgrade that sets `global.falconSecret`. The
-[migration script](#step-1--run-the-migration-script) warns about them and prints the secrets to create.
-
-With `--reuse-values`, the credentials from the previous release come back. Upgrade with only your
-values file instead, as shown in [Step 4](#step-4--apply-the-upgrade).
-
-The previous release revisions still store the old values. After the upgrade, rotate the
-credentials that were set as values (API client secret, provisioning token, registry
-credentials). To remove the old revisions, delete their `sh.helm.release.v1.<release>.v<N>` Secrets,
-keeping the current revision.
+`global.falcon.provisioning_token`. These values still work, but they are deprecated and support
+for them will be removed in a future release. Create the secrets (see
+[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)) and remove the values from your
+values file in the same upgrade that sets `global.falconSecret`. With `--reuse-values`, the credentials from
+the previous release come back, so upgrade with only your values file instead. After the upgrade, rotate the
+API client secret, provisioning token, and registry credentials, since earlier release revisions still store
+them.
 
 #### `falcon-sensor.enabled=true deploys no sensor`
 

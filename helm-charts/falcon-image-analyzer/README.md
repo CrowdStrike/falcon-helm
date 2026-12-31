@@ -176,7 +176,7 @@ deployment:
 serviceAccount:
   # Annotations to add to the service account
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::532730071073:role/svc-devtest-cwpp-oidc-eks
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/my-role
 
 
 #optional. Use if target registries are private with secret. See section Authentication for Private Registries for more details
@@ -215,7 +215,7 @@ daemonset:
 serviceAccount:
   # Annotations to add to the service account
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::532730071073:role/svc-devtest-cwpp-oidc-eks
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/my-role
 
 
 #optional. Use if target registries are private with secret. See section Authentication for Private Registries for more details

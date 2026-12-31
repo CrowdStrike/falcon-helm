@@ -19,7 +19,7 @@ image:
   repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
   pullPolicy: Always
 
-  # Name of an existing docker-registry Secret in the FCG namespace, for registry authentication.
+  # Registry authentication: name of an existing docker-registry Secret
   pullSecret:
 
   # Overrides the image tag. In general, tags should not be used (including semver tags or `latest`).
@@ -35,7 +35,7 @@ image:
 # =============================================================================
 # Falcon CTL options (shared across node sensor and clusterguard controller)
 # =============================================================================
-# The CID and provisioning token come from falconSecret or secretsStore, not these values.
+# Falcon CID should be passed to workloads as FALCONCTL_OPT_CID in your falconSecret.
 # Unique trace, feature, and tags can be applied to nodeSensor and clusterguardController.
 # Override them with nodeSensor.falcon or clusterguardController.falcon.
 falcon:
@@ -48,8 +48,7 @@ falcon:
   billing:
   tags:
 
-# Required unless secretsStore is used: an existing Secret with FALCONCTL_OPT_CID, and optionally
-# FALCONCTL_OPT_PROVISIONING_TOKEN.
+# An existing Secret with FALCONCTL_OPT_CID, and optionally FALCONCTL_OPT_PROVISIONING_TOKEN.
 # When imageAnalyzer.enabled is true, the same secret must also contain AGENT_CLIENT_ID,
 # AGENT_CLIENT_SECRET, and AGENT_CID.
 # On GKE Autopilot, secretName must be "falcon-clusterguard-secret". "falcon-node-sensor-secret", the name the
@@ -62,8 +61,8 @@ falconSecret:
 # Requires secrets-store-csi-driver and the appropriate provider addon to be installed.
 # One block configures every FCG workload:
 #   - Node sensor and clusterguard controller: FALCONCTL_OPT_CID (and optionally
-#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store instead of
-#     falconSecret.
+#     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store rather than
+#     from falconSecret.
 #   - Image Analyzer (when imageAnalyzer.enabled): AGENT_CLIENT_ID, AGENT_CLIENT_SECRET,
 #     and AGENT_CID.
 # Auth wiring (pod labels, serviceAccount annotations) is provider-specific and left to the

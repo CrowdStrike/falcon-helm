@@ -35,11 +35,6 @@ global:
     # Name of existing Kubernetes docker registry secret
     pullSecret: ""
 
-    # Value must be base64. Global pullSecret is not supported.
-    # The base64 encoded string of the docker config json for the pull secret can be gotten through:
-    # $ cat ~/.docker/config.json | base64 -
-    configJSON: ""
-
   # OpenShift compatibility configuration.
   # When enabled, each sub-chart will create the SecurityContextConstraints resource required
   # for its workload. Chart-level openshift values take precedence over these globals.

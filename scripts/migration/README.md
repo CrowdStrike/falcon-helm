@@ -475,9 +475,11 @@ falcon-clusterguard:
 ## After migration
 
 1. **Review the full diff** before applying to a production cluster.
-2. **Confirm image analyzer credentials** — if `falcon-clusterguard.falconSecret` or `secretsStore`
-   is enabled, the image analyzer reads its client ID and secret from there, so
-   `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed.
+2. **Move credentials to a `falconSecret`** — the script keeps credentials set as Helm values. It warns about
+   each one and, unless you use `--dry-run`, prints the commands to create the Secrets. If
+   `falcon-clusterguard.falconSecret` or `secretsStore` is enabled, the image analyzer reads its client ID and
+   secret from there, so `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` must be removed. See
+   [Using Existing Kubernetes Secrets](../../helm-charts/falcon-clusterguard/README.md#using-existing-kubernetes-secrets).
 3. **Review the warnings** — each one names a key that was dropped or needs manual review.
 4. **Apply the InstallGuardOwner CRD before you upgrade** — `helm upgrade` doesn't install CRDs, so the upgrade
    fails without it. The script prints the command as a next step.

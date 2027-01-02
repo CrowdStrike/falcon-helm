@@ -204,11 +204,13 @@ helm repo update
 
 ### Minimal install (node sensor + clusterguard controller)
 
+Create the image pull Secret first. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
+
 ```bash
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
-  -n falcon-system --create-namespace \
+  -n falcon-system \
   --set falcon.cid="<CrowdStrike_CID>" \
-  --set image.registryConfigJSON="<YOUR_BASE64_ENCODED_DOCKER_CONFIG_JSON>"
+  --set image.pullSecret=crowdstrike-pull-secret
 ```
 
 ### Full install (node sensor + clusterguard controller + admission control)
@@ -283,7 +285,6 @@ analyzer. These values apply to all three.
 | `image.digest`             | Image digest (`sha256:...`). Overrides `image.tag` when set.                                                         |
 | `image.pullPolicy`         | Kubernetes image pull policy (Default: `Always`)                                                                     |
 | `image.pullSecret`         | Name of an existing docker-registry Secret                                                                           |
-| `image.registryConfigJSON` | Base64-encoded Docker `config.json`. Conflicts with `image.pullSecret`.                                              |
 
 ## Cluster Name
 
@@ -301,13 +302,13 @@ The following table lists the Falcon sensor options shared by both the node sens
 the clusterguard controller. These are passed to `falconctl` as `FALCONCTL_OPT_*` environment
 variables in both the node and clusterguard controller ConfigMaps. To set `falcon.trace`,
 `falcon.feature`, or `falcon.tags` differently for one of them, see
-[Per-Component Falcon Options](#per-component-falcon-options). The image analyzer uses only
-`falcon.cid`, when its credentials are set in values.
+[Per-Component Falcon Options](#per-component-falcon-options).
 
 > [!NOTE]
-> `falcon.cid` and `falcon.provisioning_token` are handled separately via the
-> `falconSecret` mechanism and are not written as plain `FALCONCTL_OPT_*` env vars
-> when `falconSecret.enabled=true`.
+> Supply the provisioning token with `falconSecret` or `secretsStore`.
+> When using one of the above configuration options, the Falcon CID must also be supplied
+> with `falconSecret` or `secretStore`.
+> See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 | Parameter                   | Description                                                                                         | Default |
 |:----------------------------|:----------------------------------------------------------------------------------------------------|:--------|
@@ -320,7 +321,6 @@ variables in both the node and clusterguard controller ConfigMaps. To set `falco
 | `falcon.feature`            | Sensor feature options                                                                              | None    |
 | `falcon.billing`            | Billing mode (`default` or `metered`)                                                               | None    |
 | `falcon.tags`               | Comma-separated list of tags for sensor grouping                                                    | None    |
-| `falcon.provisioning_token` | Provisioning token value. Not supported when `falconSecret.enabled=true`.                           | None    |
 
 ### Per-Component Falcon Options
 
@@ -353,23 +353,27 @@ nodeSensor:
 
 ### Using Existing Kubernetes Secrets
 
-Instead of specifying sensitive values directly in Helm values, you can use an existing
-Kubernetes secret to supply the Falcon CID and provisioning token.
+> [!IMPORTANT]
+> Credentials should come from a Secret you create and manage (`falconSecret`) or from a secret store
+> ([`secretsStore`](#secrets-store-csi-driver-integration)).
+> Releases that still set credentials as Helm values, such as `falcon.provisioning_token`, keep working for backwards compatibility.
+> However, support for them will be removed in a future release.
+
+Use an existing Kubernetes secret to supply the Falcon CID and provisioning token.
 
 The secret must be in the same namespace as the FCG deployment and must contain:
 - `FALCONCTL_OPT_CID`: Falcon Customer ID (CID) — required
 - `FALCONCTL_OPT_PROVISIONING_TOKEN`: Falcon provisioning token — optional
 
 When the image analyzer is enabled (`imageAnalyzer.enabled=true`), the same secret must also contain
-its credentials. Do not set `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret` when using an
-existing secret.
+its credentials.
 - `AGENT_CLIENT_ID`: CrowdStrike Falcon OAuth API client ID — required
 - `AGENT_CLIENT_SECRET`: CrowdStrike Falcon OAuth API client secret — required
 - `AGENT_CID`: Falcon Customer ID (CID) — required
 
 > [!NOTE]
 > `falcon.trace` and other `falcon.*` options are **not** sourced from `falconSecret` —
-> they must still be set as Helm values. Only `cid` and `provisioning_token` are
+> they must still be set as Helm values. Only the CID and provisioning token are
 > supplied via the secret.
 
 Create the namespace and secret before installing:
@@ -385,6 +389,10 @@ kubectl create secret generic $FALCON_SECRET_NAME -n falcon-system \
 #   --from-literal=AGENT_CLIENT_ID=$FALCON_CLIENT_ID \
 #   --from-literal=AGENT_CLIENT_SECRET=$FALCON_CLIENT_SECRET \
 #   --from-literal=AGENT_CID=$FALCON_CID
+
+# If the registry requires authentication, create an image pull Secret and set image.pullSecret:
+kubectl create secret docker-registry crowdstrike-pull-secret -n falcon-system \
+  --from-file=.dockerconfigjson=$HOME/.docker/config.json
 ```
 
 Then reference the secret during installation:
@@ -446,7 +454,6 @@ controller container reads `FALCONCTL_OPT_CID` from the synced secret.
 > When the Secrets Store CSI Driver is enabled:
 > - It cannot be combined with `falcon.cid`, `global.falcon.cid`, or `falconSecret` / `global.falconSecret`. The
 >   CID for every component, including the image analyzer, comes from the `falcon-cid` Key Vault secret.
-> - For the image analyzer, it cannot be combined with `imageAnalyzer.crowdstrikeConfig.clientID`/`clientSecret`.
 
 #### Prerequisites
 
@@ -1055,10 +1062,14 @@ namespace also covers IAR in both modes (see [Pod Security Standards](#pod-secur
 
 ### Enabling Image Analyzer
 
+Add `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and `AGENT_CID` to the `falconSecret` Secret (see
+[Image Analyzer Credentials](#image-analyzer-credentials)).
+
 ```yaml
 # falcon-clusterguard-values.yaml
-falcon:
-  cid: "<CrowdStrike_CID>"
+falconSecret:
+  enabled: true
+  secretName: falcon-secret
 
 image:
   repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
@@ -1067,8 +1078,6 @@ image:
 imageAnalyzer:
   enabled: true
   crowdstrikeConfig:
-    clientID: "<FALCON_API_CLIENT_ID>"
-    clientSecret: "<FALCON_API_CLIENT_SECRET>"
     agentRegion: us-1
 ```
 
@@ -1089,8 +1098,6 @@ imageAnalyzer:
   enabled: true
   mode: daemonset
   crowdstrikeConfig:
-    clientID: "<FALCON_API_CLIENT_ID>"
-    clientSecret: "<FALCON_API_CLIENT_SECRET>"
     agentRuntime: containerd        # docker, containerd, crio, or podman
     # agentRuntimeSocket: unix:///run/k3s/containerd/containerd.sock   # only for non-standard paths
 ```
@@ -1109,27 +1116,19 @@ Other keys are ignored.
 ### Image Analyzer Credentials
 
 IAR authenticates to the CrowdStrike API with an OAuth client ID and secret, in addition to
-the CID. All three must come from **one** source. The chart validates at install time that exactly
-one source is configured and rejects any mix, such as a CID in Helm values with the client
-credentials in a secret.
+the CID. All three come from **one** source: an existing Kubernetes secret or the Secrets Store CSI
+Driver. The chart validates at install time that exactly one source is configured and rejects any mix.
 
 | Source                     | Client ID / client secret                                                                                | CID                                   |
 |:---------------------------|:---------------------------------------------------------------------------------------------------------|:--------------------------------------|
-| Helm values                | `imageAnalyzer.crowdstrikeConfig.clientID` / `clientSecret`                                              | `falcon.cid` (or `global.falcon.cid`) |
 | Existing Kubernetes secret | `AGENT_CLIENT_ID` / `AGENT_CLIENT_SECRET` keys in the `falconSecret` secret (or `global.falconSecret`)   | `AGENT_CID` key in the same secret    |
 | Secrets Store CSI Driver   | `falcon-client-id` / `falcon-client-secret` in the store (chart-level `secretsStore.*` block, see below) | `falcon-cid` in the store             |
 
-With Helm values, the chart creates a `falcon-clusterguard-iar` Secret containing all three keys.
 The existing-secret option uses the same `falconSecret` as the node sensor and clusterguard
 controller (see [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)). The
 secret is loaded into every FCG workload with `envFrom`, so the node sensor and controller pods
 also receive the `AGENT_*` keys. The Secrets Store CSI Driver keeps the image analyzer credentials
 in their own synced secret.
-
-| Parameter                                        | Description                                                                                                                                                                                           | Default |
-|:-------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|:--------|
-| `imageAnalyzer.crowdstrikeConfig.clientID`       | CrowdStrike Falcon OAuth API client ID. Must be provided together with `clientSecret` and `falcon.cid`. Must be empty when using `falconSecret` or `secretsStore`.                                    | `""`    |
-| `imageAnalyzer.crowdstrikeConfig.clientSecret`   | CrowdStrike Falcon OAuth API client secret. Must be provided together with `clientID` and `falcon.cid`. Must be empty when using `falconSecret` or `secretsStore`.                                    | `""`    |
 
 #### Image Analyzer Secrets Store CSI Driver Integration
 
@@ -1694,13 +1693,30 @@ helm upgrade <release> <chart> -n <release-namespace> -f <values-file> --server-
 The enforcer adds its exclusions again after the upgrade, so later upgrades fail the same way. Add
 `--force-conflicts` to every `helm upgrade` on AKS.
 
+#### `CREDENTIALS SET AS HELM VALUES`
+
+The install or upgrade output shows this warning when the release values set a credential, such as
+`falcon.provisioning_token`. These values still work, but they are deprecated and support for them will be
+removed in a future release. Move each listed value into a secret (see
+[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)) and remove it from your values file.
+If you move the provisioning token to `falconSecret`, move `falcon.cid` into that Secret too, because the chart
+rejects `falconSecret` combined with `falcon.cid`. With `--reuse-values`, the credentials from the previous
+release come back, so upgrade with `--reset-values` and your full values file instead.
+
+On GKE Autopilot, the chart stores the provisioning token in a Secret named `falcon-clusterguard-secret` and removes it
+in the upgrade that switches to `falconSecret`. In this situation, use `falcon-node-sensor-secret` for your
+`falconSecret` name, which is also accepted for GKE Autopilot.
+
+The previous release revisions still store the old values, so rotate the API client secret, provisioning
+token, and registry credentials after the upgrade.
+
 ## Chart Layout
 
 Templates are grouped by component under `templates/`:
 
 | Path                        | Contents                                                                                                                                |
 |:----------------------------|:----------------------------------------------------------------------------------------------------------------------------------------|
-| `templates/` (top level)    | Resources used by more than one component: image pull Secret, Secrets Store CSI SecretProviderClass, chart-wide validation, `NOTES.txt` |
+| `templates/` (top level)    | Resources used by more than one component: Secrets, Secrets Store CSI SecretProviderClass, chart-wide validation, `NOTES.txt`           |
 | `templates/node-sensor/`    | Node sensor DaemonSet, ConfigMap, RBAC, SCC, PriorityClass, Guardian proxy Service, and the `cleanupOnly` cleanup DaemonSet             |
 | `templates/cg-controller/`  | Cluster Guard controller Deployment, webhook configuration, ConfigMap, RBAC, SCC, ResourceQuota, Services, and certificates             |
 | `templates/image-analyzer/` | Image Analyzer Deployment or DaemonSet and supporting resources, plus `_helpers.tpl` and `_pod.tpl`                                     |

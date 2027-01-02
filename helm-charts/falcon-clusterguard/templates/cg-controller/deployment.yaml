@@ -55,6 +55,8 @@
   {{- $falconSecretEnabled := include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
   {{- $falconSecretName := include "falcon-clusterguard.falconSecretName" . }}
   {{- $csiEnabled := include "falcon-clusterguard.csiEnabled" . | eq "true" }}
+  {{- $inlineFalconSecretEnabled := include "falcon-clusterguard.inlineFalconSecretEnabled" . | eq "true" }}
+  {{- $inlineFalconSecretName := include "falcon-clusterguard.inlineFalconSecretName" . }}
   {{- $imagePullSecret := include "falcon-clusterguard.imagePullSecret" . }}
   {{- $registryConfigJson := include "falcon-clusterguard.registryConfigJson" . }}
 {{- /* With certManager.enabled, cert-manager writes these Secrets from certificate.yaml. */}}
@@ -155,6 +157,9 @@ spec:
       annotations:
         sensor.falcon-system.crowdstrike.com/injection: disabled
         checksum/configmap: {{ include (print $.Template.BasePath "/cg-controller/configmap.yaml") . | sha256sum | quote }}
+        {{- if $inlineFalconSecretEnabled }}
+        checksum/falcon-secret: {{ include (print $.Template.BasePath "/falcon-secret.yaml") . | sha256sum | quote }}
+        {{- end }}
         {{- if and (include "falcon-clusterguard.openshiftEnabled" . | eq "true") .Values.clusterguardController.hostNetwork }}
         openshift.io/scc: {{ include "falcon-clusterguard.cgControllerSccName" . }}
         {{- end }}
@@ -233,6 +238,9 @@ spec:
             {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}
+            {{- else if $inlineFalconSecretEnabled }}
+            - secretRef:
+                name: {{ $inlineFalconSecretName }}
             {{- end }}
           ports:
             - containerPort: {{ .Values.clusterguardController.webhookPort }}
@@ -312,6 +320,9 @@ spec:
             {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}
+            {{- else if $inlineFalconSecretEnabled }}
+            - secretRef:
+                name: {{ $inlineFalconSecretName }}
             {{- end }}
           ports:
             - containerPort: {{ .Values.clusterguardController.watcherPort }}
@@ -372,6 +383,9 @@ spec:
           {{- if and $falconSecretEnabled (not $csiEnabled) }}
             - secretRef:
                 name: {{ $falconSecretName }}
+          {{- else if $inlineFalconSecretEnabled }}
+            - secretRef:
+                name: {{ $inlineFalconSecretName }}
           {{- end }}
           resources:
             {{- toYaml .Values.clusterguardController.resources.admissionController | nindent 12 }}

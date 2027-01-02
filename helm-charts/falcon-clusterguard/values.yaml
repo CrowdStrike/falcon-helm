@@ -19,12 +19,8 @@ image:
   repository: registry.crowdstrike.com/falcon-clusterguard/release/falcon-clusterguard
   pullPolicy: Always
 
-  # Registry authentication - configure ONE of the following:
-  # pullSecret: name of an existing docker-registry Secret
+  # Registry authentication: name of an existing docker-registry Secret
   pullSecret:
-  # registryConfigJSON: base64 of docker config.json; the chart creates the Secret for you.
-  # $ cat ~/.docker/config.json | base64 -w 0
-  registryConfigJSON:
 
   # Overrides the image tag. In general, tags should not be used (including semver tags or `latest`).
   # This variable is provided for those who have yet to move off of using tags. The sha256 digest
@@ -53,13 +49,11 @@ falcon:
   feature:
   billing:
   tags:
-  provisioning_token:
 
 # If falcon.cid is not defined, falconSecret.enabled must be true, and FALCONCTL_OPT_CID
 # must be defined in the referenced existing secret.
 # When imageAnalyzer.enabled is true, the same secret must also contain AGENT_CLIENT_ID,
-# AGENT_CLIENT_SECRET, and AGENT_CID. Credentials are not mixed across sources: with
-# falconSecret, imageAnalyzer.crowdstrikeConfig.clientID/clientSecret must be empty.
+# AGENT_CLIENT_SECRET, and AGENT_CID.
 # On GKE Autopilot, secretName must be "falcon-clusterguard-secret". "falcon-node-sensor-secret", the name the
 # falcon-sensor chart requires, is also accepted for migrated installs.
 falconSecret:
@@ -73,7 +67,7 @@ falconSecret:
 #     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store rather than
 #     from falcon.cid or falconSecret.
 #   - Image Analyzer (when imageAnalyzer.enabled): AGENT_CLIENT_ID, AGENT_CLIENT_SECRET,
-#     and AGENT_CID (unless global.falcon.cid is set).
+#     and AGENT_CID.
 # Auth wiring (pod labels, serviceAccount annotations) is provider-specific and left to the
 # user via node/cluster/imageAnalyzer podLabels and serviceAccount.annotations.
 secretsStore:
@@ -432,8 +426,6 @@ imageAnalyzer:
 
   crowdstrikeConfig:
     enableKlogs: "false"
-    clientID: ""
-    clientSecret: ""
     agentRegion: "autodiscovery"
     agentMaxConsumerThreads: "1"
     # DaemonSet mode only. Container runtime on the nodes: docker, containerd, crio, or podman.
@@ -574,7 +566,6 @@ global:
     secretName: ""
   containerRegistry:
     pullSecret: ""
-    configJSON: ""
   openshift:
     enabled: false
     createSCC: true

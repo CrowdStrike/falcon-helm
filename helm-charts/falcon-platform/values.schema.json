@@ -56,8 +56,12 @@
               "description": "Existing Kubernetes docker registry secret for accessing private registries"
             },
             "configJSON": {
-              "type": "string",
-              "description": "Base64 encoded docker config json for accessing private registries"
+              "type": [
+                "null",
+                "string"
+              ],
+              "description": "Base64 encoded docker config json for accessing private registries",
+              "deprecated": true
             }
           }
         },

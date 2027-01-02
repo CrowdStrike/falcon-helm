@@ -152,3 +152,16 @@ HELM TESTS
 For support, visit https://crowdstrike.com or open an issue at
 https://github.com/CrowdStrike/falcon-helm
 {{- end }}
+{{- with include "falcon-clusterguard.deprecatedInlineCredentials" . }}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+WARNING: CREDENTIALS SET AS HELM VALUES
+  Helm stores release values unencrypted. These values are deprecated and will be removed in a
+  future release. Move each one to a self-managed secret:
+  {{- range splitList "\n" . }}
+    - {{ . }}
+  {{- end }}
+
+  See "Using Existing Kubernetes Secrets" in the chart README.
+{{- end }}

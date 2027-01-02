@@ -118,6 +118,19 @@ Monitor components:
   {{- end }}
 {{- end }}
 
+{{- with include "falcon-platform.deprecatedInlineCredentials" . }}
+
+## WARNING: Credentials set as Helm values
+
+  Helm stores release values unencrypted. These values are deprecated and will be removed in a
+  future release. Move each one to a self-managed secret:
+  {{- range splitList "\n" . }}
+    - {{ . }}
+  {{- end }}
+
+  See "Using Existing Kubernetes Secrets" in the falcon-platform README.
+{{- end }}
+
 ## Troubleshooting
 
 When utilizing your own registry, a common error on installation is forgetting

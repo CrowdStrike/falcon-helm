@@ -335,7 +335,7 @@ value fails the install, instead of GKE Autopilot rejecting the DaemonSet.
 {{- if .Values.gke.autopilot -}}
   {{- $falconSecretName := include "falcon-clusterguard.falconSecretName" . -}}
   {{- if and (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") (not (has $falconSecretName (list "falcon-clusterguard-secret" "falcon-node-sensor-secret"))) -}}
-  {{- fail "falconSecret.secretName must be \"falcon-clusterguard-secret\" when GKE Autopilot is enabled" -}}
+  {{- fail "falconSecret.secretName must be \"falcon-clusterguard-secret\" or \"falcon-node-sensor-secret\" when GKE Autopilot is enabled" -}}
   {{- end -}}
   {{- if .Values.nodeSensor.guardian.proxy.enabled -}}
     {{- if ne .Values.nodeSensor.guardian.proxy.tlsSecretName "falcon-proxy-tls" -}}
@@ -559,11 +559,35 @@ Validate high level FCG components are configured properly
 Get Falcon CID
 */}}
 {{- define "falcon-clusterguard.falconCid" -}}
-{{- if and .Values.global.falcon.cid (not .Values.falcon.cid) -}}
+{{- if and (.Values.global.falcon).cid (not .Values.falcon.cid) -}}
 {{- .Values.global.falcon.cid -}}
 {{- else -}}
 {{- .Values.falcon.cid | default "" -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "falcon-clusterguard.inlineFalconSecretName" -}}
+{{- if .Values.gke.autopilot -}}
+falcon-clusterguard-secret
+{{- else -}}
+{{- printf "%s-falcon-secret" (include "falcon-clusterguard.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "falcon-clusterguard.inlineFalconSecretEnabled" -}}
+{{- if and .Values.falcon.provisioning_token (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "falcon-clusterguard.deprecatedInlineCredentials" -}}
+{{- $set := list -}}
+{{- if .Values.falcon.provisioning_token -}}{{- $set = append $set "falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.imageAnalyzer.crowdstrikeConfig.clientID -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.imageAnalyzer.crowdstrikeConfig.clientSecret -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
+{{- if .Values.image.registryConfigJSON -}}{{- $set = append $set "image.registryConfigJSON: create a docker-registry Secret and set image.pullSecret" -}}{{- end -}}
+{{- if .Values.global.containerRegistry.configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
+{{- join "\n" $set -}}
 {{- end -}}
 
 {{/*
@@ -613,7 +637,7 @@ Validate exactly one of falcon.cid, falconSecret, or secretsStore is configured.
 {{- $csiEnabled := (include "falcon-clusterguard.csiEnabled" . | eq "true") -}}
 
 {{- if and (not $hasCid) (or (not $secretEnabled) (not $hasSecret)) (not $csiEnabled) -}}
-{{- fail "Must configure one of falcon.cid, falconSecret with FALCONCTL_OPT_CID data, or secretsStore" }}
+{{- fail "Set falconSecret.enabled=true and falconSecret.secretName to an existing Secret with FALCONCTL_OPT_CID, or configure secretsStore. See \"Using Existing Kubernetes Secrets\" in the chart README." }}
 {{- end -}}
 
 {{- if and ($hasCid) ($secretEnabled) -}}

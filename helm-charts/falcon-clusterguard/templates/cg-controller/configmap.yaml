@@ -18,9 +18,6 @@ data:
 
   {{- if not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") }}
   FALCONCTL_OPT_CID: {{ include "falcon-clusterguard.falconCid" . | quote }}
-  {{- if .Values.falcon.provisioning_token }}
-  FALCONCTL_OPT_PROVISIONING_TOKEN: {{ .Values.falcon.provisioning_token | quote }}
-  {{- end }}
   {{- end }}
 
   {{- with include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.clusterguardController) | trim }}

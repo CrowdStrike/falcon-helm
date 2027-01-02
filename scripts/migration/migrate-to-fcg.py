@@ -275,6 +275,63 @@ def apply_overrides(migrated: dict, admission_control_override, image_analyzer_o
             fcg["imageAnalyzer"]["enabled"] = image_analyzer_override
 
 
+# (path, falconSecret key); None means a docker-registry Secret.
+CREDENTIAL_VALUES = [
+    (("global", "containerRegistry", "configJSON"), None),
+    (("falcon-clusterguard", "falcon", "provisioning_token"), "FALCONCTL_OPT_PROVISIONING_TOKEN"),
+    (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientID"), "AGENT_CLIENT_ID"),
+    (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientSecret"), "AGENT_CLIENT_SECRET"),
+    (("falcon-clusterguard", "image", "registryConfigJSON"), None),
+]
+
+
+def credential_values(migrated: dict) -> list:
+    """(dotted path, falconSecret key) of each credential set as a Helm value."""
+    return [(".".join(path), key) for path, key in CREDENTIAL_VALUES if get_nested(migrated, *path) not in (None, "")]
+
+
+def credential_steps(migrated: dict, ns: str) -> str:
+    """Steps to move the credential values to self-managed Secrets, or "" when none are set."""
+    found = credential_values(migrated)
+    if not found:
+        return ""
+    fcg = migrated.get("falcon-clusterguard") or {}
+    glob = migrated.get("global") or {}
+    remove = [path for path, _ in found]
+    keys = list(dict.fromkeys(key for _, key in found if key))
+    scope = "global" if "global" in migrated else "falcon-clusterguard"
+    store = get_nested(fcg, "secretsStore", "enabled")
+    if store is None:
+        store = get_nested(glob, "secretsStore", "enabled")
+    lines, edits = [], []
+    if any(key is None for _, key in found):
+        lines += [f"   kubectl create secret docker-registry crowdstrike-pull-secret -n {ns} \\",
+                  "     --from-file=.dockerconfigjson=$HOME/.docker/config.json", ""]
+        pull = "global.containerRegistry.pullSecret" if scope == "global" else "falcon-clusterguard.image.pullSecret"
+        edits.append(f"Set {pull}=crowdstrike-pull-secret.")
+    if keys and store:
+        lines += ["   secretsStore supplies the Falcon credentials, so add each one to your secret store.", ""]
+    elif keys:
+        secret = get_nested(fcg, "falconSecret", "secretName") or get_nested(glob, "falconSecret", "secretName")
+        if not (get_nested(fcg, "falconSecret", "enabled") or get_nested(glob, "falconSecret", "enabled")) or not secret:
+            secret = "falcon-node-sensor-secret" if get_nested(fcg, "gke", "autopilot") else "falcon-secret"
+            edits.append(f"Set {scope}.falconSecret.enabled=true and {scope}.falconSecret.secretName={secret}.")
+            cids = ["global.falcon.cid", "falcon-clusterguard.falcon.cid"]
+            if scope == "global":
+                cids.append("falcon-sensor.falcon.cid")
+            remove += [c for c in cids if get_nested(migrated, *c.split(".")) not in (None, "")]
+        if get_nested(fcg, "imageAnalyzer", "enabled"):
+            keys += ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"]
+        keys = list(dict.fromkeys(["FALCONCTL_OPT_CID"] + keys))
+        lines += ["   Write every key the Secret needs to a file only you can read, one KEY=value per line:", "",
+                  "   umask 077; ${EDITOR:-vi} falcon.env", ""]
+        lines += [f"     {k}=<value>" for k in keys]
+        lines += ["", f"   kubectl create secret generic {secret} -n {ns} --from-env-file=falcon.env \\",
+                  "     --dry-run=client -o yaml | kubectl apply -f -", "   rm falcon.env", ""]
+    edits.append(f"Remove {', '.join(remove)}.")
+    return "\n".join(lines + ["   Then edit the migrated values file:"] + [f"     - {e}" for e in edits])
+
+
 # ---------------------------------------------------------------------------
 # Input checks
 # ---------------------------------------------------------------------------
@@ -602,9 +659,8 @@ def migrate_image_analyzer(iar: dict, fcg: CommentedMap, global_cid, warnings: l
     if cs_config.get("existingSecret"):
         warnings.append(
             f"falcon-image-analyzer.crowdstrikeConfig.existingSecret='{cs_config['existingSecret']}' "
-            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from "
-            "falconSecret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or "
-            "imageAnalyzer.crowdstrikeConfig.clientID/clientSecret."
+            "has no FCG equivalent and was omitted. FCG reads image analyzer credentials from the "
+            "falconSecret Secret (keys AGENT_CLIENT_ID, AGENT_CLIENT_SECRET, AGENT_CID) or secretsStore."
         )
     if ia.get("crowdstrikeConfig", {}).get("clientID") and get_nested(fcg, "falconSecret", "enabled"):
         warnings.append(
@@ -1601,8 +1657,10 @@ def _detect_release(preferred_names=("falcon-platform",)):
 
 def print_next_steps(output_path, primary_input, release_name, release_ns, migrated_values):
     """Print helm upgrade command and verification steps after a successful migration."""
+    step = iter(range(1, 10))
     fcg = migrated_values.get("falcon-clusterguard") or {}
     fcg_ns = fcg.get("namespaceOverride") or release_ns or "falcon-system"
+    credentials = credential_steps(migrated_values, fcg_ns)
     node_enabled    = (fcg.get("nodeSensor") or {}).get("enabled", True)
     cluster_enabled = (fcg.get("clusterguardController") or {}).get("enabled", True)
     iar_enabled     = (fcg.get("imageAnalyzer") or {}).get("enabled", False)
@@ -1612,22 +1670,26 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
     print("  Next steps")
     print(sep)
     print(f"""
-1) Review the migrated values file:
+{next(step)}) Review the migrated values file:
 
    diff {primary_input} {output_path}
-
-2) Apply the InstallGuardOwner CRD that FCG adds. helm upgrade doesn't install CRDs, so the
+""")
+    if credentials:
+        print(f"{next(step)}) Move the credentials to self-managed Secrets:\n")
+        print(credentials)
+        print()
+    print(f"""{next(step)}) Apply the InstallGuardOwner CRD that FCG adds. helm upgrade doesn't install CRDs, so the
    upgrade fails without it. Use the falcon-platform chart version that you upgrade to:
 
    helm show crds crowdstrike/falcon-platform --version <chart-version> | kubectl apply --server-side -f -
 
-3) Run helm upgrade:
+{next(step)}) Run helm upgrade:
 
    helm upgrade {release_name} crowdstrike/falcon-platform \\
      -n {release_ns} \\
      -f {output_path}
 
-4) Verify the upgrade:
+{next(step)}) Verify the upgrade:
 """)
     if node_enabled:
         node_ds = ((fcg.get("nodeSensor") or {}).get("daemonset") or {}).get("name") or "falcon-sensor"
@@ -1645,12 +1707,12 @@ def print_next_steps(output_path, primary_input, release_name, release_ns, migra
     print(f"   # All FCG pods")
     print(f"   kubectl get pods -n {fcg_ns} -l app.kubernetes.io/instance={release_name}")
     print(f"""
-5) Clean up deprecated namespaces once stable:
+{next(step)}) Clean up deprecated namespaces once stable:
 
    kubectl delete ns falcon-kac falcon-image-analyzer
 """)
     if node_enabled:
-        print(f"""6) To remove FCG from the cluster permanently later:
+        print(f"""{next(step)}) To remove FCG from the cluster permanently later:
 
    helm uninstall does not remove /opt/CrowdStrike from the nodes. After you uninstall the release,
    install a separate cleanup release with the same values, wait for the cleanup to complete on
@@ -1889,6 +1951,12 @@ def main():
                        fcg_image_digest=fcg_image_digest)
     apply_overrides(migrated, admission_control_override, image_analyzer_override)
     carry_comments(comment_sources(values), migrated, warnings)
+    credentials = [path for path, _ in credential_values(migrated)]
+    if credentials:
+        warnings.append(
+            f"These credentials are set as Helm values: {', '.join(credentials)}. Helm stores release values "
+            "unencrypted, and support for them will be removed in a future release. Move them to Secrets."
+        )
 
     if warnings:
         print("\nMIGRATION WARNINGS — review these before applying:", file=sys.stderr)

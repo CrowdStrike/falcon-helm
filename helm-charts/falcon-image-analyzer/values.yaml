@@ -160,6 +160,9 @@ hostNetwork: false
 # Define ImageAnalyzer POD DNS Policy, defaults to "ClusterFirstWithHostNet" when hostNetwork = true
 dnsPolicy:
 
+# Optional Kubernetes Pod DNS configuration for the Deployment or DaemonSet.
+dnsConfig: {}
+
 # OpenShift configuration.
 # NOTE: OpenShift is NOT A RECOMMENDED configuration. The official Red Hat certified operator
 # (https://catalog.redhat.com/en/software/container-stacks/detail/62f2d38f76d039249424703d) is the

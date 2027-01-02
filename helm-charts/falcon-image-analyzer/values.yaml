@@ -218,8 +218,6 @@ log:
   output: 2
   verbosity: "info"
 
-
-
 iarAgentService:
   httpPort: 8001
   # Auto update the certificates every time there is an update
@@ -235,9 +233,9 @@ iarAgentService:
   domainName:
 
 
-#this is the default namespace list to check for kac
+# This is the default namespace list to check for KAC.
 kac:
-  namespace : "falcon-kac"
+  namespace: "falcon-kac"
 
 
 crowdstrikeConfig:

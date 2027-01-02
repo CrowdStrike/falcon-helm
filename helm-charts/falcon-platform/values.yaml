@@ -11,6 +11,10 @@ createComponentNamespaces: false
 global:
   # Must be updated for every falcon-platform chart version.
   helmChart: "falcon-platform-2.0.0"
+  # Falcon Customer ID (CID) - required for all components if not using falconSecret
+  falcon:
+    cid:
+
   # Global Falcon Secret configuration
   # Use an existing Kubernetes secret containing sensitive Falcon configuration values
   # Secret must be in the same namespace as the installed namespace

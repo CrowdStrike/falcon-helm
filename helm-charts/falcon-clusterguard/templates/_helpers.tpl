@@ -575,16 +575,14 @@ falcon-clusterguard-secret
 {{- end -}}
 
 {{- define "falcon-clusterguard.inlineFalconSecretEnabled" -}}
-{{- if and (or (include "falcon-clusterguard.falconCid" .) .Values.falcon.provisioning_token) (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
+{{- if and .Values.falcon.provisioning_token (not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true")) -}}
 true
 {{- end -}}
 {{- end -}}
 
 {{- define "falcon-clusterguard.deprecatedInlineCredentials" -}}
 {{- $set := list -}}
-{{- if .Values.falcon.cid -}}{{- $set = append $set "falcon.cid: set FALCONCTL_OPT_CID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
 {{- if .Values.falcon.provisioning_token -}}{{- $set = append $set "falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
-{{- if (.Values.global.falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if .Values.imageAnalyzer.crowdstrikeConfig.clientID -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
 {{- if .Values.imageAnalyzer.crowdstrikeConfig.clientSecret -}}{{- $set = append $set "imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the falconSecret Secret, or use secretsStore" -}}{{- end -}}
 {{- if .Values.image.registryConfigJSON -}}{{- $set = append $set "image.registryConfigJSON: create a docker-registry Secret and set image.pullSecret" -}}{{- end -}}

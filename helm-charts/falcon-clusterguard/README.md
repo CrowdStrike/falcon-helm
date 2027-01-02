@@ -204,14 +204,12 @@ helm repo update
 
 ### Minimal install (node sensor + clusterguard controller)
 
-Create the Falcon credentials Secret and the image pull Secret first. See
-[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
+Create the image pull Secret first. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 ```bash
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
   -n falcon-system \
-  --set falconSecret.enabled=true \
-  --set falconSecret.secretName=falcon-secret \
+  --set falcon.cid="<CrowdStrike_CID>" \
   --set image.pullSecret=crowdstrike-pull-secret
 ```
 
@@ -226,11 +224,8 @@ image:
   digest: sha256:ffdc91f66ef8570bd7612cf19145563a787f552656f5eec43cd80ef9caca0398
   pullSecret: crowdstrike-pull-secret
 
-falconSecret:
-  enabled: true
-  secretName: falcon-secret
-
 falcon:
+  cid: "<CrowdStrike_CID>"
   trace: info
   billing: default
 
@@ -310,11 +305,14 @@ variables in both the node and clusterguard controller ConfigMaps. To set `falco
 [Per-Component Falcon Options](#per-component-falcon-options).
 
 > [!NOTE]
-> Supply the CID and provisioning token with `falconSecret` or `secretsStore`.
+> Supply the provisioning token with `falconSecret` or `secretsStore`.
+> When using one of the above configuration options, the Falcon CID must also be supplied
+> with `falconSecret` or `secretStore`.
 > See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 | Parameter                   | Description                                                                                         | Default |
 |:----------------------------|:----------------------------------------------------------------------------------------------------|:--------|
+| `falcon.cid`                | CrowdStrike Customer ID (CID). Required unless the CID comes from `falconSecret` or `secretsStore`. | None    |
 | `falcon.cloud`              | CrowdStrike cloud region (`us-1`, `us-2`, `us-3`, `eu-1`, `us-gov-1`, `us-gov-2`)                   | None    |
 | `falcon.apd`                | App Proxy Disable (APD)                                                                             | None    |
 | `falcon.aph`                | App Proxy Hostname (APH)                                                                            | None    |
@@ -358,7 +356,7 @@ nodeSensor:
 > [!IMPORTANT]
 > Credentials should come from a Secret you create and manage (`falconSecret`) or from a secret store
 > ([`secretsStore`](#secrets-store-csi-driver-integration)).
-> Releases that still set credentials as Helm values, such as `falcon.cid`, keep working for backwards compatibility.
+> Releases that still set credentials as Helm values, such as `falcon.provisioning_token`, keep working for backwards compatibility.
 > However, support for them will be removed in a future release.
 
 Use an existing Kubernetes secret to supply the Falcon CID and provisioning token.
@@ -412,6 +410,9 @@ helm install falcon-clusterguard crowdstrike/falcon-clusterguard \
 | `falconSecret.enabled`    | Use an existing Kubernetes secret for sensitive Falcon values. Set to `true` when the CID is in an existing secret.                                                                         | `false` |
 | `falconSecret.secretName` | Name of the secret. Must be in the same namespace as FCG and must contain `FALCONCTL_OPT_CID`, plus `AGENT_CLIENT_ID`, `AGENT_CLIENT_SECRET`, and `AGENT_CID` when `imageAnalyzer.enabled`. | None    |
 
+> [!NOTE]
+> When `falconSecret.enabled` is `true`, `falcon.cid` must not be set. These are mutually exclusive.
+
 ### Secrets Store CSI Driver Integration
 
 The chart supports sourcing Falcon credentials from external secret stores via the
@@ -451,7 +452,7 @@ controller container reads `FALCONCTL_OPT_CID` from the synced secret.
 
 > [!NOTE]
 > When the Secrets Store CSI Driver is enabled:
-> - It cannot be combined with `falconSecret` / `global.falconSecret`. The
+> - It cannot be combined with `falcon.cid`, `global.falcon.cid`, or `falconSecret` / `global.falconSecret`. The
 >   CID for every component, including the image analyzer, comes from the `falcon-cid` Key Vault secret.
 
 #### Prerequisites
@@ -1354,8 +1355,7 @@ kubectl label namespace falcon-system \
 ```bash
 helm upgrade --install falcon-clusterguard crowdstrike/falcon-clusterguard \
   -n falcon-system --create-namespace \
-  --set falconSecret.enabled=true \
-  --set falconSecret.secretName=falcon-secret \
+  --set falcon.cid="<CrowdStrike_CID>" \
   --set image.repository="<Your_Registry>/falcon-clusterguard" \
   --set image.tag="<FCG_VERSION>" \
   --set openshift.enabled=true
@@ -1696,14 +1696,14 @@ The enforcer adds its exclusions again after the upgrade, so later upgrades fail
 #### `CREDENTIALS SET AS HELM VALUES`
 
 The install or upgrade output shows this warning when the release values set a credential, such as
-`falcon.cid`. These values still work, but they are deprecated and support for them will be removed in a
-future release. Move each listed value into a secret (see
-[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)) and removing it from your values file
-in the same upgrade that sets `falconSecret`, because the chart rejects `falconSecret` combined with
-`falcon.cid`. With `--reuse-values`, the credentials from the previous release come back, so upgrade with
-`--reset-values` and your full values file instead.
+`falcon.provisioning_token`. These values still work, but they are deprecated and support for them will be
+removed in a future release. Move each listed value into a secret (see
+[Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)) and remove it from your values file.
+If you move the provisioning token to `falconSecret`, move `falcon.cid` into that Secret too, because the chart
+rejects `falconSecret` combined with `falcon.cid`. With `--reuse-values`, the credentials from the previous
+release come back, so upgrade with `--reset-values` and your full values file instead.
 
-On GKE Autopilot, the chart stores these values in a Secret named `falcon-clusterguard-secret` and removes it
+On GKE Autopilot, the chart stores the provisioning token in a Secret named `falcon-clusterguard-secret` and removes it
 in the upgrade that switches to `falconSecret`. In this situation, use `falcon-node-sensor-secret` for your
 `falconSecret` name, which is also accepted for GKE Autopilot.
 

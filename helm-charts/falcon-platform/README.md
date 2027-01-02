@@ -77,7 +77,6 @@ full list, including image analyzer API credentials.
 
    ```bash
    export FALCON_CID=<your-falcon-cid>
-   export FALCON_SECRET_NAME=<your-falcon-secret-name>
    export FCG_IMAGE_REPO=<your-fcg-image-repository>
    export FCG_IMAGE_TAG=<your-fcg-image-tag>
    ```
@@ -89,8 +88,8 @@ full list, including image analyzer API credentials.
    helm repo update
    ```
 
-3. Create the `falcon-system` namespace, the Falcon credentials Secret, and the image pull Secret, as
-   shown in [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
+3. Create the `falcon-system` namespace and the image pull Secret, as shown in
+   [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).
 
 4. Install the chart. This deploys the FCG node sensor and clusterguard controller into
    `falcon-system`:
@@ -99,8 +98,7 @@ full list, including image analyzer API credentials.
    helm install falcon-platform crowdstrike/falcon-platform \
      --namespace falcon-platform \
      --create-namespace \
-     --set global.falconSecret.enabled=true \
-     --set global.falconSecret.secretName=$FALCON_SECRET_NAME \
+     --set global.falcon.cid=$FALCON_CID \
      --set global.containerRegistry.pullSecret=crowdstrike-pull-secret \
      --set falcon-clusterguard.image.repository=$FCG_IMAGE_REPO \
      --set falcon-clusterguard.image.tag=$FCG_IMAGE_TAG
@@ -158,6 +156,7 @@ Every component reads these values. Component values override them.
 
 | Parameter                             | Default          | Description                                                                                                                                     |
 |:--------------------------------------|:-----------------|:------------------------------------------------------------------------------------------------------------------------------------------------|
+| `global.falcon.cid`                   | None             | Falcon CID. Required unless the CID comes from `falconSecret` or `secretsStore`.                                                                |
 | `global.falconSecret.enabled`         | `false`          | Read sensitive values from an existing Kubernetes secret. See [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets).          |
 | `global.falconSecret.secretName`      | `""`             | Name of the existing secret                                                                                                                     |
 | `global.containerRegistry.pullSecret` | `""`             | Name of an existing image pull secret                                                                                                           |
@@ -223,7 +222,7 @@ every value. Node mode (`falcon-sensor.node.enabled`) isn't supported in `falcon
 > [!IMPORTANT]
 > Credentials should come from a Secret you create and manage (`global.falconSecret`) or from a secret store
 > ([`global.secretsStore`](#secrets-store-csi-driver-integration)).
-> Releases that still set credentials as Helm values, such as `global.falcon.cid`, keep working for backwards compatibility.
+> Releases that still set credentials as Helm values, such as `falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret`, keep working for backwards compatibility.
 > However, support for them will be removed in a future release.
 
 Read credentials from an existing secret in each component's namespace:
@@ -764,10 +763,11 @@ Either:
 #### `Credentials set as Helm values`
 
 The install or upgrade output shows this warning when your values set a credential, such as
-`global.falcon.provisioning_token`. These values still work, but they are deprecated and support
+`falcon-clusterguard.falcon.provisioning_token`. These values still work, but they are deprecated and support
 for them will be removed in a future release. Create the secrets (see
 [Using Existing Kubernetes Secrets](#using-existing-kubernetes-secrets)) and remove the values from your
-values file in the same upgrade that sets `global.falconSecret`. With `--reuse-values`, the credentials from
+values file. If you set `global.falconSecret`, move `global.falcon.cid` into that Secret too, because the
+chart rejects both together. With `--reuse-values`, the credentials from
 the previous release come back, so upgrade with only your values file instead. After the upgrade, rotate the
 API client secret, provisioning token, and registry credentials, since earlier release revisions still store
 them.

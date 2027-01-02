@@ -24,8 +24,7 @@
                 "null",
                 "string"
               ],
-              "description": "Falcon Customer ID (CID)",
-              "deprecated": true,
+              "description": "Falcon Customer ID (CID) - required for all components",
               "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
               "example": [
                 "1234567890ABCDEF1234567890ABCDEF-12"

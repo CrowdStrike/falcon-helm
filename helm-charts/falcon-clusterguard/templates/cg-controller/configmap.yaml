@@ -16,6 +16,10 @@ data:
 
   {{- include "falcon-clusterguard.generateWatcherEnvVars" . | nindent 2 }}
 
+  {{- if not (include "falcon-clusterguard.falconSecretEnabled" . | eq "true") }}
+  FALCONCTL_OPT_CID: {{ include "falcon-clusterguard.falconCid" . | quote }}
+  {{- end }}
+
   {{- with include "falcon-clusterguard.falconctlOptions" (dict "root" . "component" .Values.clusterguardController) | trim }}
   {{- . | nindent 2 }}
   {{- end }}

@@ -116,10 +116,8 @@ after validateNoLTSComponents, so node mode gets the LTS error.
 {{- define "falcon-platform.deprecatedInlineCredentials" -}}
 {{- $fcg := index .Values "falcon-clusterguard" | default dict -}}
 {{- $set := list -}}
-{{- if (.Values.global.falcon).cid -}}{{- $set = append $set "global.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if .Values.global.containerRegistry.configJSON -}}{{- $set = append $set "global.containerRegistry.configJSON: create a docker-registry Secret and set global.containerRegistry.pullSecret" -}}{{- end -}}
 {{- if $fcg.enabled -}}
-{{- if ($fcg.falcon).cid -}}{{- $set = append $set "falcon-clusterguard.falcon.cid: set FALCONCTL_OPT_CID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if ($fcg.falcon).provisioning_token -}}{{- $set = append $set "falcon-clusterguard.falcon.provisioning_token: set FALCONCTL_OPT_PROVISIONING_TOKEN in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientID -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientID: set AGENT_CLIENT_ID in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}
 {{- if (($fcg.imageAnalyzer).crowdstrikeConfig).clientSecret -}}{{- $set = append $set "falcon-clusterguard.imageAnalyzer.crowdstrikeConfig.clientSecret: set AGENT_CLIENT_SECRET in the global.falconSecret Secret, or use global.secretsStore" -}}{{- end -}}

@@ -35,10 +35,12 @@ image:
 # =============================================================================
 # Falcon CTL options (shared across node sensor and clusterguard controller)
 # =============================================================================
-# Falcon CID should be passed to workloads as FALCONCTL_OPT_CID in your falconSecret.
+# falcon.cid is required unless falconSecret.enabled is true and FALCONCTL_OPT_CID is
+# defined in an existing secret referenced by falconSecret.secretName.
 # Unique trace, feature, and tags can be applied to nodeSensor and clusterguardController.
 # Override them with nodeSensor.falcon or clusterguardController.falcon.
 falcon:
+  cid:
   cloud:
   apd:
   aph:
@@ -48,7 +50,8 @@ falcon:
   billing:
   tags:
 
-# An existing Secret with FALCONCTL_OPT_CID, and optionally FALCONCTL_OPT_PROVISIONING_TOKEN.
+# If falcon.cid is not defined, falconSecret.enabled must be true, and FALCONCTL_OPT_CID
+# must be defined in the referenced existing secret.
 # When imageAnalyzer.enabled is true, the same secret must also contain AGENT_CLIENT_ID,
 # AGENT_CLIENT_SECRET, and AGENT_CID.
 # On GKE Autopilot, secretName must be "falcon-clusterguard-secret". "falcon-node-sensor-secret", the name the
@@ -62,7 +65,7 @@ falconSecret:
 # One block configures every FCG workload:
 #   - Node sensor and clusterguard controller: FALCONCTL_OPT_CID (and optionally
 #     FALCONCTL_OPT_PROVISIONING_TOKEN) are sourced from the secrets store rather than
-#     from falconSecret.
+#     from falcon.cid or falconSecret.
 #   - Image Analyzer (when imageAnalyzer.enabled): AGENT_CLIENT_ID, AGENT_CLIENT_SECRET,
 #     and AGENT_CID.
 # Auth wiring (pod labels, serviceAccount annotations) is provider-specific and left to the
@@ -556,6 +559,8 @@ openshift:
 # These mirror the global values schema of the other falcon-platform subcharts.
 # Chart-level values take precedence over globals when both are set.
 global:
+  falcon:
+    cid:
   falconSecret:
     enabled: false
     secretName: ""

@@ -79,8 +79,7 @@
                 "cid": {
                     "type": ["null", "string"],
                     "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-                    "examples": ["1234567890ABCDEF1234567890ABCDEF-12"],
-                    "deprecated": true
+                    "examples": ["1234567890ABCDEF1234567890ABCDEF-12"]
                 },
                 "cloud": {
                     "type": ["null", "string"],
@@ -850,8 +849,7 @@
                     "properties": {
                         "cid": {
                             "type": ["null", "string"],
-                            "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$",
-                            "deprecated": true
+                            "pattern": "^[0-9a-fA-F]{32}-[0-9a-fA-F]{2}$"
                         }
                     }
                 },

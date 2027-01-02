@@ -277,9 +277,7 @@ def apply_overrides(migrated: dict, admission_control_override, image_analyzer_o
 
 # (path, falconSecret key); None means a docker-registry Secret.
 CREDENTIAL_VALUES = [
-    (("global", "falcon", "cid"), "FALCONCTL_OPT_CID"),
     (("global", "containerRegistry", "configJSON"), None),
-    (("falcon-clusterguard", "falcon", "cid"), "FALCONCTL_OPT_CID"),
     (("falcon-clusterguard", "falcon", "provisioning_token"), "FALCONCTL_OPT_PROVISIONING_TOKEN"),
     (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientID"), "AGENT_CLIENT_ID"),
     (("falcon-clusterguard", "imageAnalyzer", "crowdstrikeConfig", "clientSecret"), "AGENT_CLIENT_SECRET"),
@@ -301,9 +299,7 @@ def credential_steps(migrated: dict, ns: str) -> str:
     glob = migrated.get("global") or {}
     remove = [path for path, _ in found]
     keys = list(dict.fromkeys(key for _, key in found if key))
-    scope = "global" if any(v.startswith("global.") for v in remove) else "falcon-clusterguard"
-    if scope == "global" and get_nested(migrated, "falcon-sensor", "falcon", "cid"):
-        remove.append("falcon-sensor.falcon.cid")
+    scope = "global" if "global" in migrated else "falcon-clusterguard"
     store = get_nested(fcg, "secretsStore", "enabled")
     if store is None:
         store = get_nested(glob, "secretsStore", "enabled")
@@ -320,6 +316,10 @@ def credential_steps(migrated: dict, ns: str) -> str:
         if not (get_nested(fcg, "falconSecret", "enabled") or get_nested(glob, "falconSecret", "enabled")) or not secret:
             secret = "falcon-node-sensor-secret" if get_nested(fcg, "gke", "autopilot") else "falcon-secret"
             edits.append(f"Set {scope}.falconSecret.enabled=true and {scope}.falconSecret.secretName={secret}.")
+            cids = ["global.falcon.cid", "falcon-clusterguard.falcon.cid"]
+            if scope == "global":
+                cids.append("falcon-sensor.falcon.cid")
+            remove += [c for c in cids if get_nested(migrated, *c.split(".")) not in (None, "")]
         if get_nested(fcg, "imageAnalyzer", "enabled"):
             keys += ["AGENT_CLIENT_ID", "AGENT_CLIENT_SECRET", "AGENT_CID"]
         keys = list(dict.fromkeys(["FALCONCTL_OPT_CID"] + keys))

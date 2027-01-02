@@ -1755,7 +1755,7 @@ class TestNextSteps(unittest.TestCase):
         self.assertIn("2) Apply the InstallGuardOwner CRD", text)
 
     def test_credential_step_comes_before_the_upgrade(self):
-        text = self.next_steps({"falcon": {"cid": CID}})
+        text = self.next_steps({"falcon": {"cid": CID, "provisioning_token": "t"}})
         self.assertIn("2) Move the credentials to self-managed Secrets", text)
         self.assertIn("3) Apply the InstallGuardOwner CRD", text)
         self.assertLess(text.index("kubectl create secret generic falcon-secret"),
@@ -1779,10 +1779,14 @@ falcon-image-analyzer: {{crowdstrikeConfig: {{clientID: IDX, clientSecret: SECRE
             self.assertIn(f"{key}=<value>", steps)
         self.assertIn("Set global.falconSecret.enabled=true and global.falconSecret.secretName=falcon-secret.", steps)
         self.assertIn("Set global.containerRegistry.pullSecret=crowdstrike-pull-secret.", steps)
-        self.assertIn("Remove global.falcon.cid, global.containerRegistry.configJSON, "
-                      "falcon-clusterguard.falcon.provisioning_token", steps)
+        self.assertIn("Remove global.containerRegistry.configJSON, falcon-clusterguard.falcon.provisioning_token", steps)
+        self.assertTrue(steps.rstrip().endswith("global.falcon.cid."))
         for value in (CID, "TOKENX", "e30=", "IDX", "SECRETX"):
             self.assertNotIn(value, steps)
+
+    def test_cid_alone_is_not_a_credential(self):
+        _, steps = self.steps(f"global: {{falcon: {{cid: {CID}}}}}\nfalcon-sensor: {{node: {{enabled: true}}}}")
+        self.assertEqual(steps, "")
 
     def test_existing_falcon_secret_is_reused(self):
         _, steps = self.steps("falcon-sensor: {falconSecret: {enabled: true, secretName: s}, node: {enabled: true}}\n"
@@ -1797,7 +1801,7 @@ falcon-image-analyzer: {{crowdstrikeConfig: {{clientID: IDX, clientSecret: SECRE
         self.assertNotIn("kubectl create secret generic", steps)
 
     def test_gke_autopilot_secret_name(self):
-        _, steps = self.steps(f"falcon-sensor: {{falcon: {{cid: {CID}}}, node: {{enabled: true, gke: {{autopilot: true}}}}}}")
+        _, steps = self.steps(f"falcon-sensor: {{falcon: {{cid: {CID}, provisioning_token: t}}, node: {{enabled: true, gke: {{autopilot: true}}}}}}")
         self.assertIn("falconSecret.secretName=falcon-node-sensor-secret", steps)
 
     def test_following_the_steps_renders(self):

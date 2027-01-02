@@ -37,7 +37,7 @@ Falcon CID: Secrets Store CSI ({{ include "falcon-clusterguard.csiSecretName" . 
 {{- else if include "falcon-clusterguard.falconSecretEnabled" . | eq "true" }}
 Falcon CID: existing secret ({{ include "falcon-clusterguard.falconSecretName" . }})
 {{- else }}
-Falcon CID: chart-managed secret ({{ include "falcon-clusterguard.inlineFalconSecretName" . }})
+Falcon CID: Helm values (falcon.cid)
 {{- end }}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
